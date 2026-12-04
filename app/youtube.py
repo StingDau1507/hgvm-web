@@ -295,7 +295,54 @@ def export_queue():
                 continue
             j["series"] = sr
         jobs.append(j)
+    if transport() == "api":
+        _export_jobs(jobs)
+        jobs = []   # runner kiểu file (nếu còn chạy) thấy hàng rỗng -> không tải trùng
     _write_json(os.path.join(yt_dir(), "queue.json"), {"jobs": jobs, "at": db.now()})
+
+
+# ---------- trao đổi với worker qua API (GĐ B, docs/ha-plan.md) ----------
+# HGVM_YT_TRANSPORT=file (mặc định, như cũ: queue.json/state.json) | api (hàng đợi jobs, worker kéo việc qua /api/worker).
+YT_JOB = "yt.fetch"
+
+
+def transport():
+    return "api" if os.environ.get("HGVM_YT_TRANSPORT", "file").strip().lower() == "api" else "file"
+
+
+def _export_jobs(jobs):
+    """Việc đã duyệt -> bảng jobs (mỗi lần duyệt = gen riêng); việc không còn trong danh sách -> huỷ."""
+    from . import worker_api
+    keep = set()
+    for j in jobs:
+        key = f"yt:{j['id']}:{j['gen']}"
+        keep.add(key)
+        worker_api.enqueue(YT_JOB, j, needs=["yt"], dedupe_key=key, max_attempts=1)
+    for r in db.q("SELECT id, dedupe_key FROM jobs WHERE kind=? AND status IN ('queued','running')", (YT_JOB,)):
+        if r["dedupe_key"] not in keep:
+            worker_api.cancel(r["id"], "yêu cầu không còn được duyệt")
+
+
+def _api_state():
+    """Trạng thái việc từ bảng jobs theo đúng dạng state.json của runner kiểu file (tick() dùng chung)."""
+    out = {}
+    for r in db.q("SELECT * FROM jobs WHERE kind=? AND status<>'cancelled' ORDER BY id", (YT_JOB,)):
+        try:
+            p = json.loads(r["payload"] or "{}")
+            res = json.loads(r["result"] or "{}") if r["result"] else {}
+            prog = json.loads(r["progress"] or "null") if r["progress"] else None
+        except ValueError:
+            continue
+        st = {"running": "downloading", "done": "done", "failed": "error"}.get(r["status"])
+        if not st or "id" not in p:
+            continue
+        js = {"gen": p.get("gen", 0), "status": st, "error": r["error"]}
+        if st == "downloading":
+            js["progress"] = (prog or {}).get("pct") if isinstance(prog, dict) else None
+        if st == "done":
+            js["path"] = res.get("path")
+        out[str(p["id"])] = js
+    return out
 
 
 def ext_id(yt_id):
@@ -1211,6 +1258,8 @@ def tick():
     prewarm()
     batches_tick()
     st = _read_json(os.path.join(yt_dir(), "state.json")) or {}
+    if transport() == "api":
+        st = {"jobs": _api_state()}
     changed = False
     for jid, js in (st.get("jobs") or {}).items():
         try:

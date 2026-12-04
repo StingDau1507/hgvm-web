@@ -217,6 +217,35 @@ class Daemon:
             time.sleep(RENEW_SEC if self.role == "brain" else 10)
 
 
+def parse_duration(txt):
+    n, unit = int(txt[:-1]), txt[-1]
+    sec = n * {"s": 1, "m": 60, "h": 3600}[unit]
+    if not 0 < sec <= 7200:
+        raise ValueError("bảo trì tối đa 2h")
+    return sec
+
+
+def maint(run_dir, action, duration="15m", now=None):
+    """Bảo trì: ghi thời điểm hết hạn vào <run_dir>/maintenance (hgvm-web-check.sh đọc). Tự hết hạn, không quên tắt được."""
+    now = now or time.time()
+    p = os.path.join(run_dir, "maintenance")
+    if action == "on":
+        os.makedirs(run_dir, exist_ok=True)
+        until = int(now + parse_duration(duration))
+        with open(p, "w") as f:
+            f.write("%d\n" % until)
+        return "bảo trì BẬT tới %s" % time.strftime("%H:%M:%S", time.localtime(until))
+    if action == "off":
+        if os.path.exists(p):
+            os.remove(p)
+        return "bảo trì TẮT"
+    try:
+        until = int(open(p).read().strip())
+        return ("bảo trì còn %d s" % (until - now)) if until > now else "bảo trì đã hết hạn"
+    except (OSError, ValueError):
+        return "không bảo trì"
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--config", default="/etc/hgvm-role.json")
@@ -228,11 +257,17 @@ def main(argv=None):
     i.add_argument("--holder", required=True, choices=["home", "178"])
     h = sub.add_parser("handback-lease")
     h.add_argument("--to", required=True, choices=["home", "178"])
+    m = sub.add_parser("maint", help="chế độ bảo trì: kiểm tra web báo khoẻ để VIP không nhảy khi khởi động lại có kế hoạch")
+    m.add_argument("action", choices=["on", "off", "status"])
+    m.add_argument("duration", nargs="?", default="15m", help="vd 10m, 1h (tối đa 2h)")
     a = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     with open(a.config) as f:
         cfg = json.load(f)
     lease = Lease(cfg["lease_dir"])
+    if a.cmd == "maint":
+        print(maint(cfg.get("run_dir", "/run/hgvm-role"), a.action, a.duration))
+        return
     if a.cmd == "run":
         Daemon(cfg, observe=a.observe).run()
     elif a.cmd == "status":

@@ -26,6 +26,7 @@ import re
 import shutil
 import signal
 import subprocess
+import socket
 import sys
 import threading
 import time
@@ -1018,6 +1019,12 @@ class YtFetcher:
         for js in self.jobs.values():        # khởi động lại giữa chừng -> tải lại (phần dở được --continue tải tiếp)
             if js.get("status") == "downloading":
                 js["status"] = "queued"
+        # GĐ B: --yt-api URL (+ HGVM_WORKER_TOKEN) -> nhận việc qua API đầu não thay vì queue.json
+        self.api, self.api_jobs = None, {}   # api_jobs: id yêu cầu -> id việc trên đầu não
+        if getattr(a, "yt_api", ""):
+            from hgvm_worker import WorkerClient
+            caps = {"yt": True, "wan_ips": [s.src for s in self.slots if s.src], "host": socket.gethostname()}
+            self.api = WorkerClient(a.yt_api, caps=caps)
 
     # tương thích chỗ cũ (Runner tắt dịch vụ, website đọc "current")
     @property
@@ -1047,22 +1054,31 @@ class YtFetcher:
         except OSError:
             pass
 
+    @staticmethod
+    def parse_job(j):
+        """Kiểm tra một việc từ website (queue.json hoặc API): chỉ mã video hợp lệ + loại cho phép. Sai -> None."""
+        try:
+            jid, vid, kind = str(int(j["id"])), j["yt_id"], j["kind"]
+            assert vid_ok(vid) and kind in YT_KINDS
+            alt = j.get("alt")
+            alt = alt if vid_ok(alt) and alt != vid else None
+            sr = series_ok(j["series"]) if j.get("series") else None
+            assert sr or not j.get("series")
+            return {"id": jid, "yt_id": vid, "kind": kind, "gen": int(j.get("gen") or 0), "alt": alt, "series": sr}
+        except (KeyError, TypeError, ValueError, AssertionError):
+            return None
+
     def load_queue(self):
         out = []
         for j in (read_json(self.p("queue.json")) or {}).get("jobs") or []:
-            try:
-                jid, vid, kind = str(int(j["id"])), j["yt_id"], j["kind"]
-                assert vid_ok(vid) and kind in YT_KINDS
-                alt = j.get("alt")
-                alt = alt if vid_ok(alt) and alt != vid else None
-                sr = series_ok(j["series"]) if j.get("series") else None
-                assert sr or not j.get("series")
-                out.append({"id": jid, "yt_id": vid, "kind": kind, "gen": int(j.get("gen") or 0), "alt": alt, "series": sr})
-            except (KeyError, TypeError, ValueError, AssertionError):
-                continue
+            pj = self.parse_job(j)
+            if pj:
+                out.append(pj)
         return out
 
     def tick(self):
+        if self.api:
+            return self.tick_api()
         if not self.a.media_root:
             return
         queue = self.load_queue()
@@ -1105,6 +1121,73 @@ class YtFetcher:
                         s.cur = (j["id"], None)
                         s.thread = threading.Thread(target=self._run, args=(j, s), daemon=True, name=f"yt{s.n}")
                         s.thread.start()
+        self.save()
+
+    def _can_download(self):
+        """Như nhánh file: NAS đọc được + ổ còn đủ chỗ. Trả thông báo lỗi hoặc None."""
+        root = os.path.dirname(os.path.normpath(self.a.media_root))
+        err = nas_ok([root])
+        if not err and shutil.disk_usage(root).free < self.a.min_free_gb * 1024 ** 3:
+            err = f"Ổ còn dưới {self.a.min_free_gb} GB trống – tạm dừng tải YouTube"
+        return err
+
+    def tick_api(self):
+        """Nhận việc qua API đầu não (GĐ B). Phần tải (_run) giữ nguyên; chỉ đổi đường nhận việc/báo kết quả:
+        đang tải -> heartbeat (409 = bị huỷ/mất việc -> dừng yt-dlp); xong -> complete(path); lỗi -> fail;
+        bị chặn bot (trả về hàng đợi) -> release (không tính lần thử, chờ hết giờ nghỉ)."""
+        from hgvm_worker import WorkerError
+        if not self.a.media_root:
+            return
+        c = self.api
+        try:
+            if not getattr(self, "_hello", False):
+                c.hello()
+                self._hello = True
+            for jid, api_id in list(self.api_jobs.items()):
+                js = self.jobs.get(jid) or {}
+                slot = next((s for s in self.slots if s.cur and s.cur[0] == jid), None)
+                if (slot and slot.busy()) or js.get("status") == "downloading":
+                    if not c.heartbeat(api_id, {"pct": js.get("progress")}):
+                        if slot and slot.cur and slot.cur[1]:
+                            try:
+                                slot.cur[1].terminate()
+                            except OSError:
+                                pass
+                        self.api_jobs.pop(jid, None)
+                    continue
+                st = js.get("status")
+                if st == "done":
+                    c.complete(api_id, {"path": js.get("path")})
+                elif st == "error":
+                    c.fail(api_id, js.get("error") or "Lỗi tải", retry=False)
+                elif st == "queued":   # chặn bot: nghỉ tới khi luồng sớm nhất hết nghỉ
+                    c.release(api_id, delay=max(0, min(s.pause_until for s in self.slots) - time.time()))
+                self.api_jobs.pop(jid, None)
+                self.jobs.pop(jid, None)
+            for s in self.slots:
+                if not s.busy():
+                    s.thread, s.cur = None, None
+            free = [s for s in self.slots if not s.busy() and time.time() >= s.pause_until]
+            if free:
+                self.message = self._can_download()
+                if not self.message:
+                    for s in free:
+                        job = c.claim(["yt.fetch"])
+                        if not job:
+                            break
+                        j = self.parse_job(job.get("payload") or {})
+                        if not j:
+                            c.fail(job["id"], "dữ liệu việc không hợp lệ", retry=False)
+                            continue
+                        self.api_jobs[j["id"]] = job["id"]
+                        with self.lock:
+                            self.jobs[j["id"]] = {"gen": j["gen"], "status": "downloading", "progress": 0, "tries": 0,
+                                                  "at": now(), "yt_id": j["yt_id"], "slot": s.n, "src": s.src}
+                        s.cur = (j["id"], None)
+                        s.thread = threading.Thread(target=self._run, args=(j, s), daemon=True, name=f"yt{s.n}")
+                        s.thread.start()
+        except (WorkerError, OSError) as e:   # đầu não không trả lời: giữ việc đang tải, thử lại vòng sau
+            self.message = f"Không liên lạc được đầu não: {str(e)[:200]}"
         self.save()
 
     def stop_all(self):
@@ -2039,6 +2122,8 @@ def main():
     # 02/12/2026 chiều: Viettel/VNPT bị chặn bot nhiều giờ -> thêm đường VPN Mỹ (.214) làm luồng tải (không dùng cho phát tạm)
     ap.add_argument("--yt-sources", default=os.environ.get("HGVM_YT_SOURCES", "192.168.88.211,192.168.88.213"),
                     help="địa chỉ nguồn cho yt-dlp, mỗi địa chỉ một luồng tải song song (vd. 192.168.88.211,192.168.88.212,192.168.88.213); rỗng = 1 luồng như cũ")
+    ap.add_argument("--yt-api", default=os.environ.get("HGVM_YT_API", ""),
+                    help="GĐ B: URL đầu não (vd https://phim.hgvm.io.vn) – nhận việc YouTube qua API (token: HGVM_WORKER_TOKEN); trống = queue.json như cũ")
     ap.add_argument("--yt-cookies", default=os.environ.get("HGVM_YT_COOKIES", "none"), help="cookie YouTube: none (mặc định, tải không cookie) / rỗng = <data>/../yt-cookies.txt do quản trị tải lên / đường dẫn khác")
     a = ap.parse_args()
     # "none" = tải không cookie (29/11/2026 người dùng chọn chạy không cookie Premium; muốn dùng lại: --yt-cookies "" hoặc đường dẫn)

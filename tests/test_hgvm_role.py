@@ -176,3 +176,32 @@ def test_cli_init_refuses_overwrite(env, tmp_path):
     hr.main(["--config", str(cfg), "handback-lease", "--to", "178"])
     l = json.loads((lease_dir / "lease.json").read_text())
     assert l["holder"] == "178" and l["epoch"] == 2
+
+
+def test_maintenance_on_off_and_expiry(tmp_path):
+    d = str(tmp_path / "run")
+    assert hr.maint(d, "status") == "không bảo trì"
+    assert hr.maint(d, "on", "10m", now=1000).startswith("bảo trì BẬT")
+    assert open(os.path.join(d, "maintenance")).read().strip() == str(1000 + 600)
+    assert hr.maint(d, "status", now=1100) == "bảo trì còn 500 s"
+    assert hr.maint(d, "status", now=2000) == "bảo trì đã hết hạn"
+    assert hr.maint(d, "off") == "bảo trì TẮT" and hr.maint(d, "status") == "không bảo trì"
+    with pytest.raises(ValueError):
+        hr.maint(d, "on", "3h")
+
+
+def test_web_check_honours_maintenance(tmp_path):
+    """hgvm-web-check.sh: bảo trì còn hạn -> khoẻ (0) dù web chết; hết hạn -> kiểm tra thật (web không có -> 1)."""
+    import subprocess, time as _t
+    script = os.path.join(os.path.dirname(os.path.dirname(__file__)), "..", "deploy", "keepalived", "hgvm-web-check.sh")
+    if not os.path.exists(script):
+        pytest.skip("không có deploy/ (chạy trong container)")
+    src = open(script).read().replace("/run/hgvm-role/maintenance", str(tmp_path / "maintenance"))
+    s = tmp_path / "chk.sh"
+    s.write_text(src)
+    run = lambda: subprocess.run(["sh", str(s), "127.0.0.9"], capture_output=True).returncode
+    assert run() == 1
+    (tmp_path / "maintenance").write_text(str(int(_t.time()) + 60))
+    assert run() == 0
+    (tmp_path / "maintenance").write_text(str(int(_t.time()) - 1))
+    assert run() == 1

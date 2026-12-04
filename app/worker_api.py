@@ -197,6 +197,20 @@ def fail(worker, job_id, error, retry=True):
     return "failed"
 
 
+def release(worker, job_id, delay=0):
+    """Trả việc về hàng đợi KHÔNG tính một lần thử (vd bị chặn bot YouTube: nghỉ rồi tải lại)."""
+    _own(worker, job_id)
+    now = db.now()
+    db.x("""UPDATE jobs SET status='queued', worker_id=NULL, lease_until=NULL, attempts=MAX(attempts-1,0),
+            not_before=?, updated_at=? WHERE id=?""", (now + max(0, int(delay)), now, job_id))
+
+
+def cancel(job_id, reason="huỷ"):
+    """Huỷ việc chờ/đang chạy (đầu não). Worker đang làm sẽ nhận 409 ở heartbeat kế tiếp và dừng."""
+    db.x("""UPDATE jobs SET status='cancelled', error=?, lease_until=NULL, finished_at=?, updated_at=?
+            WHERE id=? AND status IN ('queued','running')""", (reason, db.now(), db.now(), job_id))
+
+
 # ---------- API ----------
 def _worker(request: Request):
     if not security.is_admin_net(ip_of(request)):
@@ -250,6 +264,14 @@ async def api_fail(request):
     return ok({"status": fail(w, request.path_params["id"], b.get("error") or "lỗi không rõ", b.get("retry", True) is not False)})
 
 
+@route("public", csrf=False)
+async def api_release(request):
+    w = _worker(request)
+    b = await body(request)
+    release(w, request.path_params["id"], min(int(b.get("delay") or 0), 3600))
+    return ok()
+
+
 @route("admin")
 async def admin_overview(request):
     ws = [dict(r) for r in db.q("SELECT id, name, caps, enabled, version, last_seen_at, last_ip FROM workers ORDER BY name")]
@@ -266,6 +288,7 @@ routes = [
     Route("/api/worker/jobs/{id:int}/heartbeat", api_heartbeat, methods=["POST"]),
     Route("/api/worker/jobs/{id:int}/complete", api_complete, methods=["POST"]),
     Route("/api/worker/jobs/{id:int}/fail", api_fail, methods=["POST"]),
+    Route("/api/worker/jobs/{id:int}/release", api_release, methods=["POST"]),
     Route("/api/admin/workers", admin_overview),
 ]
 
