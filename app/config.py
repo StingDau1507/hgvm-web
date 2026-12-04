@@ -25,6 +25,9 @@ def _pairs(name, default=""):
 class Settings:
     def __init__(self):
         self.data_dir = _env("HGVM_DATA_DIR", "/data")
+        # Chế độ dự phòng (máy .178 khi vuminh-home là máy chính): DB là bản sao đồng bộ định kỳ, tắt tác vụ nền,
+        # Telegram, quản trị/đăng ký/duyệt tải. Không bật -> hành vi y như cũ.
+        self.standby = _env("HGVM_STANDBY", "0") == "1"
         self.cache_dir = _env("HGVM_CACHE_DIR", os.path.join(self.data_dir, "cache"))
         # thư mục phim tải về chờ auto_import.py chuyển vào thư viện (chỉ để hiển thị; mặc định <xpen240>/Download-new)
         self.download_dir = _env("HGVM_DOWNLOAD_DIR", "")

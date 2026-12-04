@@ -410,7 +410,12 @@ DEFAULT_CATEGORIES = [
 
 
 def db_path():
-    return os.path.join(config.settings.data_dir, "hgvm.db")
+    p = os.path.join(config.settings.data_dir, "hgvm.db")
+    if config.settings.standby:
+        # Dự phòng: hgvm.db là symlink tới bản sao mới nhất (db-slots/…). Đồng bộ đổi symlink (nguyên tử) ->
+        # conn() thấy đường dẫn thật khác -> mỗi thread tự mở kết nối tới bản mới (mỗi bản có -wal/-shm riêng).
+        return os.path.realpath(p)
+    return p
 
 
 def connect(path=None):

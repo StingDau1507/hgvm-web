@@ -5,6 +5,7 @@ import datetime
 import json
 import logging
 import os
+import re
 import threading
 
 from starlette.applications import Starlette
@@ -27,6 +28,29 @@ CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline';
        "img-src 'self' data: blob: https://image.tmdb.org https://i.ytimg.com https://*.fbcdn.net; media-src 'self' blob:; "
        "connect-src 'self'; frame-src https://www.youtube-nocookie.com; worker-src 'self' blob:; "
        "frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'")
+
+
+# Chế độ dự phòng (HGVM_STANDBY=1): chỉ cho đăng nhập + xem. Ghi khác (quản trị, đăng ký, đổi mật khẩu,
+# yêu cầu/duyệt tải, hồ sơ…) trả 503. Không bật -> middleware không làm gì.
+STANDBY_BLOCK = re.compile(r"^/api/(admin|hooks)(/|$)")
+STANDBY_ALLOW_WRITE = re.compile(
+    r"^/api/(auth/(login|logout)|profiles/switch|play|stream/[^/]+/(seek|ping|stop)|streams/\d+/stop"
+    r"|aio/progress|watched|watchlist/[^/]+|errors|(notifications|requests)/seen)$")
+STANDBY_MSG = "Hệ thống đang chạy máy dự phòng (máy chính tạm tắt): chức năng này tạm khoá, chỉ đăng nhập và xem được."
+
+
+class StandbyGuard:
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http" and config.settings.standby:
+            path, method = scope.get("path") or "", scope.get("method") or "GET"
+            if STANDBY_BLOCK.match(path) or (
+                    method not in ("GET", "HEAD", "OPTIONS") and not STANDBY_ALLOW_WRITE.match(path)):
+                resp = JSONResponse({"error": STANDBY_MSG, "code": "standby"}, status_code=503)
+                return await resp(scope, receive, send)
+        return await self.app(scope, receive, send)
 
 
 class SecurityHeaders:
@@ -57,7 +81,10 @@ class SecurityHeaders:
 async def health(request):
     if not security.is_lan(web.ip_of(request)):  # ngoài mạng nhà: không lộ số phiên/trạng thái quét
         return JSONResponse({"ok": True})
-    return JSONResponse({"ok": True, "sessions": len(manager.sessions), "scan": scanner.progress.get("running", False)})
+    d = {"ok": True, "sessions": len(manager.sessions), "scan": scanner.progress.get("running", False)}
+    if config.settings.standby:
+        d["standby"] = True
+    return JSONResponse(d)
 
 
 _protected = {"mtime": None, "files": set()}
@@ -171,21 +198,26 @@ async def lifespan(app):
     db.x("UPDATE scans SET status='aborted', finished_at=? WHERE status='running'", (db.now(),))
     youtube.ensure_schema()
     yt_play.ensure_schema()
-    youtube.queue_dirty()
-    aio_fetch.recover()  # việc tải phim bộ AIOStreams đang chọn nguồn từng tập khi tắt máy chủ
+    standby = config.settings.standby
+    if standby:
+        log.warning("CHẾ ĐỘ DỰ PHÒNG (HGVM_STANDBY=1): không chạy tác vụ nền, Telegram, quản trị/đăng ký/duyệt tải")
+    else:
+        youtube.queue_dirty()
+        aio_fetch.recover()  # việc tải phim bộ AIOStreams đang chọn nguồn từng tập khi tắt máy chủ
     db.x("DELETE FROM sessions WHERE expires_at < ?", (db.now(),))
     threading.Thread(target=encoders.detect, daemon=True, name="encoder-detect").start()
     from .library import genres
     log.info("chuẩn hoá thể loại: %d phim", genres.normalize_all())
-    importer.start()
-    translate.start()
     subnas.ensure_schema()
-    subfind.start()
-    subtr.start()
-    thumbs.start()
+    if not standby:
+        importer.start()
+        translate.start()
+        subfind.start()
+        subtr.start()
+        thumbs.start()
     manager.start_background()
     sched = None
-    if os.environ.get("HGVM_SCHEDULER", "1") == "1":
+    if os.environ.get("HGVM_SCHEDULER", "1") == "1" and not standby:
         sched = asyncio.get_event_loop().create_task(scheduler())
     log.info("HGVM Movie sẵn sàng. Thư viện: %s", config.settings.roots)
     yield
@@ -201,4 +233,4 @@ routes = [Route("/healthz", health)] + auth.routes + profiles.routes + catalog.r
 ]
 
 app = Starlette(routes=routes, lifespan=lifespan,
-                middleware=[Middleware(SecurityHeaders)])
+                middleware=[Middleware(SecurityHeaders), Middleware(StandbyGuard)])

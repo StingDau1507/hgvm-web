@@ -33,6 +33,8 @@ _thread = None
 
 
 def creds():
+    if config.settings.standby:  # dự phòng: không gửi/đọc Telegram (tránh tranh getUpdates với máy chính)
+        return None, None
     tok = db.get_setting("telegram_token") or config.settings.telegram_token
     chat = db.get_setting("telegram_chat") or config.settings.telegram_chat
     return tok, chat
