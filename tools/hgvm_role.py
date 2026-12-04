@@ -195,6 +195,10 @@ class Daemon:
         log.info("me=%s role=%s lease=%s age_nas=%s unchanged=%.0fs peer_down=%.0fs nas=%s -> %s/%s",
                  self.me, self.role, lease, None if age is None else round(age), now - self.lease_changed_at,
                  now - self.last_seen_peer, nas_ok, new, action)
+        if action == "takeover" and not self.cfg.get("auto_takeover", True):
+            # chưa bật tự nhận quyền (vd .178 trước GĐ C: chưa có đồng bộ DB ngược) -> chỉ báo, vẫn là dự phòng
+            log.warning("ĐỦ ĐIỀU KIỆN NHẬN QUYỀN nhưng auto_takeover=false – giữ secondary (nhận tay: init/handback)")
+            new, action = "secondary", "none"
         if action in ("takeover", "renew", "resume") and not self.observe:
             if action == "takeover":
                 data = {"holder": self.me, "epoch": int(lease.get("epoch", 0)) + 1, "seq": 0}

@@ -205,3 +205,22 @@ def test_web_check_honours_maintenance(tmp_path):
     assert run() == 0
     (tmp_path / "maintenance").write_text(str(int(_t.time()) - 1))
     assert run() == 1
+
+
+def test_auto_takeover_false_stays_secondary(env):
+    """.178 trước GĐ C: home chết, lease cũ -> đủ điều kiện nhưng auto_takeover=false -> KHÔNG nhận quyền."""
+    mk, state, lease_dir = env
+    hr.Lease(str(lease_dir)).write({"holder": "home", "epoch": 1, "seq": 0})
+    a = mk("178")
+    a.cfg["auto_takeover"] = False
+    a.step()
+    state["peer"] = False
+    nas_age(lease_dir, S + 5)
+    a.clock.t += S + P + 1
+    a.step()
+    assert a.role == "secondary"
+    assert json.loads((lease_dir / "lease.json").read_text())["holder"] == "home"     # lease không bị ghi
+    assert open(os.path.join(a.cfg["run_dir"], "prio")).read().strip() == "0"
+    a.cfg["auto_takeover"] = True                                                     # bật (GĐ C) -> nhận
+    a.step()
+    assert a.role == "brain"
