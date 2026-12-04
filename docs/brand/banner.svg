@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360"><defs>
+<linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FF6A3D"/><stop offset=".45" stop-color="#FF2D6F"/><stop offset="1" stop-color="#7B2FF7"/></linearGradient>
+<radialGradient id="glow" cx=".22" cy=".15" r=".75"><stop offset="0" stop-color="#fff" stop-opacity=".38"/><stop offset=".55" stop-color="#fff" stop-opacity="0"/></radialGradient>
+<linearGradient id="play" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#FFE3EE"/></linearGradient>
+<filter id="sh" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0" dy="10" stdDeviation="14" flood-color="#3B0A57" flood-opacity=".35"/></filter>
+</defs>
+<linearGradient id="bb" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FF6A3D"/><stop offset=".45" stop-color="#FF2D6F"/><stop offset="1" stop-color="#7B2FF7"/></linearGradient>
+<radialGradient id="bglow" cx=".12" cy=".1" r=".9"><stop offset="0" stop-color="#fff" stop-opacity=".3"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/></radialGradient>
+<rect width="640" height="360" fill="url(#bb)"/><rect width="640" height="360" fill="url(#bglow)"/>
+<circle cx="590" cy="40" r="120" fill="#fff" fill-opacity=".06"/><circle cx="560" cy="350" r="90" fill="#fff" fill-opacity=".05"/>
+<g transform="translate(40 92) scale(.34)">
+<rect width="512" height="512" rx="130" fill="#fff" fill-opacity=".16"/>
+<g>
+<path d="M196 150 L370 256 L196 362 Z" fill="#fff" fill-opacity=".22" stroke="#fff" stroke-opacity=".22" stroke-width="44" stroke-linejoin="round" transform="translate(-26 18)"/>
+<path d="M206 150 L380 256 L206 362 Z" fill="url(#play)" stroke="url(#play)" stroke-width="44" stroke-linejoin="round" filter="url(#sh)"/>
+<g fill="#fff"><rect x="388" y="330" width="16" height="44" rx="8"/><rect x="414" y="306" width="16" height="92" rx="8"/><rect x="440" y="340" width="16" height="24" rx="8"/></g>
+</g></g>
+<text x="236" y="190" font-family="Noto Sans Display" font-weight="900" font-size="92" fill="#fff" letter-spacing="2">HGVM</text>
+<text x="240" y="236" font-family="Noto Sans" font-weight="700" font-size="27" fill="#fff" fill-opacity=".92" letter-spacing="1">Phim · Nhạc · YouTube</text>
+</svg>

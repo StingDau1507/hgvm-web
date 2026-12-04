@@ -1,0 +1,8 @@
+[
+  {"id": "shin", "label": "Shin – Khu Rừng Gọi Bão (H.264, GOP 4s)", "path": "/media/xpen240/Movies/Hoat-Hinh/Crayon Shinchan the Movie The Storm Called The Jungle (2000) {tmdb-117087}/[Shin – Cậu Bé Bút Chì Khu Rừng Gọi Bão] {1080p} {WEB-DL}.mkv"},
+  {"id": "recall", "label": "Triệu Hồi (H.264, GOP không đều, 2 tiếng)", "path": "/media/xpen240/Movies/Tong-Hop/The Recall (2017) {tmdb-455551}/[Triệu Hồi] {1080p} {BluRay}.mkv"},
+  {"id": "robocop", "label": "Cảnh Sát Người Máy (HEVC 10-bit, GOP 10s)", "path": "/media/xpen240/Movies/Tong-Hop/RoboCop (2014) {tmdb-97020}/[Cảnh Sát Người Máy] {1080p} {BluRay}.mkv"},
+  {"id": "longdays", "label": "Đêm Tối Cuối Cùng Ở Địa Cầu (HEVC 8-bit, Thuyết minh + Gốc)", "path": "/media/xpen240/Movies/Tong-Hop/Long Days Journey Into Night (2018) {tmdb-486898}/[Đêm Tối Cuối Cùng Ở Địa Cầu] {1080p} {WEB-DL}.mkv"},
+  {"id": "beauty", "label": "Beauty in Each Centimeter (MP4, dò keyframe bằng ffprobe)", "path": "/media/xpen240/Movies/Tong-Hop/Beauty in Each Centimeter (2009) {tmdb-44024}/[Beauty in Each Centimeter] {1080p} {WEB-DL}.mp4"},
+  {"id": "winner", "label": "Thánh Bài 1 (MPEG-2 → chuyển mã)", "path": "/media/xpen240/Movies/Tong-Hop/All for the Winner (1990) {tmdb-40346}/[Thánh Bài 1 Đại Diện Ma Cao] {1080p} {HDTV}.mkv"}
+]

@@ -1,0 +1,22 @@
+# Dịch vụ chạy auto_import.py khi bấm "Chạy nhập phim" trong Quản Trị HGVM Movie.
+# Cài (Ubuntu host):
+#   sudo cp /opt/docker-stack/HGVM/Movie/tools/hgvm-import-runner.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now hgvm-import-runner
+# Xem log dịch vụ: journalctl -u hgvm-import-runner -f
+[Unit]
+Description=HGVM Movie - chạy auto_import.py theo yêu cầu từ trang Quản Trị
+After=network-online.target remote-fs.target
+Wants=network-online.target
+
+[Service]
+User=vuminh
+Group=vuminh
+ExecStart=/usr/bin/python3 /opt/docker-stack/HGVM/Movie/tools/import_runner.py --data /opt/docker-stack/HGVM/Movie/data/import --script /opt/docker-stack/HGVM/Movie/tools/importer/auto_import.py
+Restart=always
+RestartSec=5
+# Ctrl+C cho auto_import để nó dừng an toàn sau phim hiện tại; chờ tối đa 1 giờ khi tắt dịch vụ
+KillMode=mixed
+TimeoutStopSec=3600
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,63 @@
+# HGVM Movie. Chạy: docker compose up -d --build   (ở /opt/docker-stack/HGVM/Movie)
+services:
+  hgvm-movie:
+    build: .
+    image: hgvm-movie:latest
+    container_name: hgvm-movie
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      HGVM_ROOTS: xpen240=/media/xpen240,xpen250=/media/xpen250
+      HGVM_HOST_ROOTS: xpen240=/mnt/xpen240,xpen250=/mnt/xpen250
+      HGVM_MOVIE_DIRS: xpen240:Movies,xpen240:Media   # Media = phần YouTube (Video, Am-Nhac) do runner tải
+      HGVM_CLOUD_AUTO: "1"  # 1 = tự tải phim được yêu cầu khi nguồn cloud khớp chính xác
+      HGVM_BACKLOG_GB_DAY: "0"  # hạn mức GB/ngày cho tồn đọng; 0 = không giới hạn
+      HGVM_BACKLOG_ACTIVE: "2"  # số việc tồn đọng xếp sẵn (việc sau chờ sẵn khi việc trước đang chép)
+      HGVM_VAAPI_DEVICE: /dev/dri/renderD128   # Intel UHD 770 (renderD129 là NVIDIA)
+      NVIDIA_DRIVER_CAPABILITIES: compute,video,utility
+      TZ: Asia/Ho_Chi_Minh
+      # Dịch tóm tắt tiếng Anh -> tiếng Việt bằng Ollama chạy trên host (để trống để tắt)
+      HGVM_TRANSLATE_URL: ${HGVM_TRANSLATE_URL-http://host.docker.internal:11434}
+      HGVM_TRANSLATE_MODEL: ${HGVM_TRANSLATE_MODEL:-gemma4:e4b}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    user: "1000:1000"
+    group_add:
+      - "44"    # video
+      - "993"   # render (/dev/dri/renderD*)
+    devices:
+      - /dev/dri:/dev/dri
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu, video, compute, utility]
+    volumes:
+      # NAS là CIFS + autofs: rslave để container thấy lại mount khi NAS tắt/bật
+      - { type: bind, source: /mnt/xpen240, target: /media/xpen240, read_only: true, bind: { propagation: rslave } }
+      - { type: bind, source: /mnt/xpen250, target: /media/xpen250, read_only: true, bind: { propagation: rslave } }
+      # Nguồn cloud (rclone, chỉ đọc) – tìm nguồn + đọc chất lượng cho yêu cầu phim; việc chép do hgvm-import-runner trên host làm
+      - { type: bind, source: /home/vuminh/workspace/mnt/TV1K, target: /cloud/TV1K, read_only: true, bind: { propagation: rslave } }
+      - { type: bind, source: /home/vuminh/workspace/mnt/TV1K1, target: /cloud/TV1K1, read_only: true, bind: { propagation: rslave } }
+      - { type: bind, source: /home/vuminh/workspace/mnt/LTTA_2024, target: /cloud/LTTA_2024, read_only: true, bind: { propagation: rslave } }
+      - { type: bind, source: /home/vuminh/workspace/mnt/LTTA_Meback, target: /cloud/LTTA_Meback, read_only: true, bind: { propagation: rslave } }
+      - { type: bind, source: /home/vuminh/workspace/mnt/LTTA_New, target: /cloud/LTTA_New, read_only: true, bind: { propagation: rslave } }
+      - ./data:/data
+    ports:
+      - "127.0.0.1:${HGVM_HOST_PORT:-8090}:8000"   # chỉ host (webhook từ script tải phim)
+    networks:
+      - default
+      - caddy
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 15s
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "5" }
+
+networks:
+  caddy:
+    name: docker-stack_default   # mạng của container caddy hiện có
+    external: true

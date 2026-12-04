@@ -1,0 +1,184 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1500 1240" font-family="Noto Sans, DejaVu Sans, sans-serif">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#6b6b66"/>
+    </marker>
+    <style>
+      .t{font-size:15px;font-weight:700;fill:#1d1d1b}
+      .s{font-size:12.5px;fill:#1d1d1b}
+      .m{font-size:12px;fill:#6b6b66}
+      .h{font-size:13px;font-weight:700;fill:#6b6b66;letter-spacing:.04em}
+      .l{stroke:#6b6b66;stroke-width:1.6;fill:none;marker-end:url(#a)}
+      .lb{font-size:12px;font-weight:700;fill:#6b6b66}
+      .chk{fill:#e3edf9;stroke:#3b6fb6;stroke-width:1.5}
+      .dec{fill:#fbefd9;stroke:#b7791f;stroke-width:1.5}
+      .mov{fill:#e2f3e8;stroke:#2f855a;stroke-width:1.5}
+      .cln{fill:#fde8e4;stroke:#c2410c;stroke-width:1.5}
+      .apr{fill:#efe7f8;stroke:#7a4cc2;stroke-width:1.5}
+      .gap{fill:#fff;stroke:#d6336c;stroke-width:1.8;stroke-dasharray:6 4}
+      .band{fill:#ecebe6}
+    </style>
+  </defs>
+  <rect width="1500" height="1240" fill="#f7f7f5"/>
+  <text x="30" y="40" style="font-size:22px;font-weight:700;fill:#1d1d1b">Sơ đồ dọn file Xpen – HGVM Phim (27/11/2026)</text>
+  <text x="30" y="64" class="m">Ổ &gt; 80% → chuyển phim sang Xpen kia trước, chỉ dọn khi cả hai gần đầy · ít phim nhất · mọi việc chờ duyệt · phim bị dọn vẫn xem được 14 ngày rồi mới xoá</text>
+
+  <!-- cột trái: luồng thư viện -->
+  <rect x="20" y="84" width="1040" height="1136" rx="10" class="band"/>
+  <text x="36" y="108" class="h">THƯ VIỆN – THEO DUNG LƯỢNG Ổ (app/library/libclean.py, mỗi giờ)</text>
+
+  <rect x="360" y="122" width="340" height="56" rx="8" class="chk"/>
+  <text x="530" y="146" text-anchor="middle" class="t">Đo dung lượng xpen240 / xpen250</text>
+  <text x="530" y="166" text-anchor="middle" class="m">ổ không đọc được / trống → bỏ qua, không làm gì</text>
+  <path d="M530 178 V206" class="l"/>
+
+  <rect x="380" y="208" width="300" height="50" rx="25" class="dec"/>
+  <text x="530" y="230" text-anchor="middle" class="t">Ổ dùng &gt; 80%?</text>
+  <text x="530" y="248" text-anchor="middle" class="m">dọn tới khi (dự kiến) còn 75%</text>
+  <path d="M680 233 H770" class="l"/><text x="700" y="225" class="lb">không</text>
+  <rect x="772" y="214" width="150" height="38" rx="8" fill="#fff" stroke="#8a8a84"/>
+  <text x="847" y="238" text-anchor="middle" class="s">Không làm gì</text>
+  <path d="M530 258 V288" class="l"/><text x="540" y="278" class="lb">có</text>
+
+  <rect x="340" y="290" width="380" height="54" rx="27" class="dec"/>
+  <text x="530" y="313" text-anchor="middle" class="t">Xpen kia sau khi nhận ≤ 70%?</text>
+  <text x="530" y="332" text-anchor="middle" class="m">còn đề xuất chờ duyệt của ổ này → đợi</text>
+
+  <!-- nhánh chuyển -->
+  <path d="M340 317 H230 V370" class="l"/><text x="260" y="309" class="lb">có</text>
+  <rect x="60" y="372" width="340" height="54" rx="27" class="dec"/>
+  <text x="230" y="395" text-anchor="middle" class="t">Còn phim chờ tải từ LTTA?</text>
+  <text x="230" y="414" text-anchor="middle" class="m">hiện 109 phim → đang hoãn</text>
+  <path d="M230 426 V452" class="l"/><text x="240" y="444" class="lb">có</text>
+  <rect x="60" y="454" width="340" height="50" rx="8" fill="#fff" stroke="#8a8a84"/>
+  <text x="230" y="476" text-anchor="middle" class="t">Hoãn chuyển ổ</text>
+  <text x="230" y="494" text-anchor="middle" class="m">không dọn thay; tải LTTA xong mới đề xuất</text>
+  <path d="M400 399 H436 V540 H400" class="l" style="marker-end:none"/>
+  <path d="M436 540 H402" class="l"/>
+  <text x="444" y="470" class="lb">không</text>
+  <rect x="60" y="520" width="340" height="80" rx="8" class="mov"/>
+  <text x="230" y="544" text-anchor="middle" class="t">Đề xuất CHUYỂN (không xoá)</text>
+  <text x="230" y="564" text-anchor="middle" class="s">ít phim nhất (nhỏ nhất đủ bù, không có thì lớn nhất)</text>
+  <text x="230" y="582" text-anchor="middle" class="m">bỏ: phim bộ đang chiếu, đang tải, đang xem, Giữ lại</text>
+
+  <!-- nhánh dọn -->
+  <path d="M720 317 H830 V370" class="l"/><text x="740" y="309" class="lb">không</text>
+  <rect x="640" y="372" width="400" height="230" rx="8" class="cln"/>
+  <text x="840" y="396" text-anchor="middle" class="t">Đề xuất DỌN – ít phim nhất</text>
+  <text x="656" y="422" class="s">① Phim từng được chuyển sang ổ này: dọn trước,</text>
+  <text x="672" y="440" class="s">chỉ cần có bản tải được trên TV1K</text>
+  <text x="656" y="464" class="s">② Phim không ai xem ≥ 180 ngày</text>
+  <text x="672" y="482" class="m">(lịch sử xem từ 22/11/2026 → sớm nhất 21/05/2027)</text>
+  <text x="656" y="506" class="s">Điều kiện: bản TƯƠNG ĐƯƠNG trên TV1K/TV1K1</text>
+  <text x="672" y="524" class="m">cùng độ phân giải trở lên · đủ tập · giữ tiếng Việt</text>
+  <text x="656" y="548" class="s">Đọc thử TỪNG file trên TV1K (bỏ qua bộ nhớ đệm)</text>
+  <text x="672" y="566" class="m">bị giới hạn tải/bản quyền → giữ · hết quota → hoãn</text>
+  <text x="656" y="590" class="m">LTTA (thuê) / AIOStreams / không còn nguồn → giữ vĩnh viễn</text>
+
+  <!-- duyệt -->
+  <path d="M230 600 V650 H470" class="l"/>
+  <path d="M840 602 V650 H590" class="l"/>
+  <rect x="380" y="636" width="300" height="70" rx="8" class="apr"/>
+  <text x="530" y="660" text-anchor="middle" class="t">Telegram: nút Duyệt / Từ chối</text>
+  <text x="530" y="680" text-anchor="middle" class="s">hoặc Quản trị → Dọn phim</text>
+  <text x="530" y="697" text-anchor="middle" class="m">từ chối → 60 ngày không đề xuất lại</text>
+
+  <path d="M440 706 V748 H230 V770" class="l"/><text x="300" y="742" class="lb">duyệt CHUYỂN</text>
+  <path d="M620 706 V748 H840 V770" class="l"/><text x="700" y="742" class="lb">duyệt DỌN</text>
+
+  <!-- thực hiện chuyển -->
+  <rect x="60" y="772" width="340" height="190" rx="8" class="mov"/>
+  <text x="230" y="796" text-anchor="middle" class="t">Dịch vụ host chuyển phim</text>
+  <text x="76" y="822" class="s">1. rsync → &lt;ổ kia&gt;/.hgvm-moving (vẫn xem bản cũ)</text>
+  <text x="76" y="846" class="s">2. so khớp từng file → đặt đúng thư mục</text>
+  <text x="76" y="870" class="s">3. đổi đường dẫn trong DB (giữ tiến độ xem)</text>
+  <text x="76" y="894" class="s">4. không ai đang mở phim → xoá bản cũ</text>
+  <text x="76" y="918" class="s">5. ghi chú moved_from → dọn trước khi</text>
+  <text x="92" y="936" class="s">ổ nhận tới ngưỡng</text>
+
+  <!-- thực hiện dọn -->
+  <rect x="640" y="772" width="400" height="104" rx="8" class="cln"/>
+  <text x="840" y="796" text-anchor="middle" class="t">Giữ chờ 14 ngày – VẪN XEM ĐƯỢC</text>
+  <text x="656" y="822" class="s">chuyển sang Xpen kia nếu ổ đó còn &lt; 78%</text>
+  <text x="656" y="842" class="s">(cùng các bước rsync như bên trái)</text>
+  <text x="656" y="862" class="m">không đủ chỗ → giữ chờ tại chỗ</text>
+  <path d="M740 876 V906" class="l"/>
+  <path d="M940 876 V906" class="l"/>
+  <rect x="640" y="908" width="200" height="66" rx="8" class="mov"/>
+  <text x="740" y="932" text-anchor="middle" class="t">Có người xem</text>
+  <text x="740" y="952" text-anchor="middle" class="s">→ GIỮ LẠI luôn</text>
+  <rect x="856" y="908" width="184" height="66" rx="8" class="cln"/>
+  <text x="948" y="930" text-anchor="middle" class="t">Hết 14 ngày</text>
+  <text x="948" y="948" text-anchor="middle" class="s">kiểm tra lại TV1K</text>
+  <text x="948" y="964" text-anchor="middle" class="s">→ XOÁ HẲN</text>
+  <path d="M948 974 V1004" class="l"/>
+  <rect x="640" y="1006" width="400" height="50" rx="8" class="chk"/>
+  <text x="840" y="1028" text-anchor="middle" class="t">Khám phá: thành viên Yêu cầu</text>
+  <text x="840" y="1046" text-anchor="middle" class="m">→ tải lại từ TV1K → nhập phim → quét → hiện lại trên web</text>
+
+  <!-- bảo vệ -->
+  <rect x="60" y="990" width="340" height="210" rx="8" fill="#fff" stroke="#8a8a84"/>
+  <text x="230" y="1014" text-anchor="middle" class="t">Không bao giờ chuyển/dọn</text>
+  <text x="76" y="1040" class="s">• Quản trị bấm “Giữ lại”</text>
+  <text x="76" y="1062" class="s">• Có trong Danh sách của ai đó</text>
+  <text x="76" y="1084" class="s">• Đang tải / đang có người xem</text>
+  <text x="76" y="1106" class="s">• Phim bộ còn đang phát sóng</text>
+  <text x="76" y="1128" class="s">• Thư mục sai quy ước {tmdb-ID} / lẫn phim</text>
+  <text x="76" y="1150" class="s">• Chỉ có ở LTTA hoặc AIOStreams</text>
+  <text x="76" y="1172" class="s">• Ổ NAS không đọc được (Xpen rớt ổ)</text>
+
+  <!-- cột phải -->
+  <rect x="1080" y="84" width="400" height="430" rx="10" class="band"/>
+  <text x="1096" y="108" class="h">PHIM THÀNH VIÊN YÊU CẦU (cleanup.py)</text>
+  <rect x="1100" y="122" width="360" height="80" rx="8" class="chk"/>
+  <text x="1280" y="146" text-anchor="middle" class="t">Phim tải theo yêu cầu thành viên</text>
+  <text x="1280" y="166" text-anchor="middle" class="s">xem xong + 14 ngày, hoặc 60 ngày không ai xem</text>
+  <text x="1280" y="186" text-anchor="middle" class="m">phải có bản ở TV1K (giữ tiếng Việt), không thì giữ</text>
+  <path d="M1280 202 V228" class="l"/>
+  <rect x="1100" y="230" width="360" height="44" rx="8" class="dec"/>
+  <text x="1280" y="257" text-anchor="middle" class="t">Báo Telegram trước 3 ngày</text>
+  <path d="M1280 274 V300" class="l"/>
+  <rect x="1100" y="302" width="360" height="56" rx="8" class="apr"/>
+  <text x="1280" y="326" text-anchor="middle" class="t">Kiểm tra lại nguồn → chờ DUYỆT</text>
+  <text x="1280" y="345" text-anchor="middle" class="m">nút Telegram / Quản trị</text>
+  <path d="M1280 358 V384" class="l"/>
+  <rect x="1100" y="386" width="360" height="56" rx="8" class="cln"/>
+  <text x="1280" y="410" text-anchor="middle" class="t">.hgvm-trash 7 ngày → xoá hẳn</text>
+  <text x="1280" y="429" text-anchor="middle" class="m">khôi phục được trong 7 ngày · “Yêu cầu lại”</text>
+  <text x="1100" y="470" class="m">Lưu ý: phim trong thùng rác KHÔNG xem được</text>
+  <text x="1100" y="488" class="m">(khác thư viện: giữ chờ vẫn xem được)</text>
+
+  <!-- cần bổ sung -->
+  <rect x="1080" y="534" width="400" height="686" rx="10" fill="#fff5f8" stroke="#d6336c" stroke-width="1.5"/>
+  <text x="1096" y="560" class="h" style="fill:#d6336c">CẦN BỔ SUNG (đề xuất)</text>
+  <rect x="1096" y="574" width="368" height="88" rx="8" class="gap"/>
+  <text x="1110" y="596" class="t">1. Ổ ghi phim mới theo năm</text>
+  <text x="1110" y="616" class="s">auto_import: phim bộ trước 2024 → luôn xpen250</text>
+  <text x="1110" y="634" class="s">(ổ đang đầy). Nên chọn ổ còn chỗ / ổ đã có</text>
+  <text x="1110" y="652" class="s">thư mục phim đó.</text>
+  <rect x="1096" y="672" width="368" height="72" rx="8" class="gap"/>
+  <text x="1110" y="694" class="t">2. 109 yêu cầu LTTA đang treo</text>
+  <text x="1110" y="714" class="s">chưa tải → chặn chuyển ổ; 30 việc LTTA lỗi.</text>
+  <text x="1110" y="732" class="s">Cần cho chạy tải hoặc đặt hạn chót.</text>
+  <rect x="1096" y="754" width="368" height="72" rx="8" class="gap"/>
+  <text x="1110" y="776" class="t">3. Lưu riêng phụ đề Việt</text>
+  <text x="1110" y="796" class="s">.vtt trên Xpen mà TV1K không có → hiện giữ</text>
+  <text x="1110" y="814" class="s">phim lại; lưu riêng thì dọn được, gắn khi tải lại.</text>
+  <rect x="1096" y="836" width="368" height="72" rx="8" class="gap"/>
+  <text x="1110" y="858" class="t">4. Nhắc đề xuất chờ duyệt lâu</text>
+  <text x="1110" y="878" class="s">chưa có nhắc lại; nên nhắc sau 2–3 ngày, ổ</text>
+  <text x="1110" y="896" class="s">quá 90% thì báo khẩn.</text>
+  <rect x="1096" y="918" width="368" height="72" rx="8" class="gap"/>
+  <text x="1110" y="940" class="t">5. Dự báo ngày đầy ổ</text>
+  <text x="1110" y="960" class="s">ghi dung lượng mỗi ngày → biết tốc độ tăng,</text>
+  <text x="1110" y="978" class="s">báo trước khi tới 80%.</text>
+  <rect x="1096" y="1000" width="368" height="72" rx="8" class="gap"/>
+  <text x="1110" y="1022" class="t">6. Giới hạn tốc độ chuyển ổ</text>
+  <text x="1110" y="1042" class="s">rsync 12 TB chạy hết tốc độ có thể làm giật</text>
+  <text x="1110" y="1060" class="s">phim đang xem; nên giảm tốc khi có người xem.</text>
+  <rect x="1096" y="1082" width="368" height="72" rx="8" class="gap"/>
+  <text x="1110" y="1104" class="t">7. Thùng rác phim thành viên</text>
+  <text x="1110" y="1124" class="s">trong 7 ngày không xem được; có thể đổi sang</text>
+  <text x="1110" y="1142" class="s">giữ chờ vẫn xem được như thư viện.</text>
+  <text x="1096" y="1180" class="m">Khung nét đứt hồng = chưa có, cần quyết định</text>
+</svg>

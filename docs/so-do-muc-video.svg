@@ -1,0 +1,117 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1180 1010" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif">
+  <style>
+    .bg{fill:#0f1115}
+    .box{fill:#1b1f27;stroke:#3a4150;stroke-width:1.5;rx:10}
+    .in{fill:#13233a;stroke:#3b82f6}
+    .ok{fill:#12291d;stroke:#22c55e}
+    .warn{fill:#33240f;stroke:#f59e0b}
+    .bad{fill:#341517;stroke:#ef4444}
+    .nas{fill:#211a33;stroke:#a855f7}
+    .t{fill:#e5e7eb;font-size:15px;font-weight:600}
+    .s{fill:#a1a7b3;font-size:12.5px}
+    .h{fill:#f3f4f6;font-size:22px;font-weight:700}
+    .lane{fill:#9ca3af;font-size:13px;font-weight:600;letter-spacing:.5px}
+    .ln{stroke:#6b7280;stroke-width:1.6;fill:none;marker-end:url(#a)}
+    .lr{stroke:#ef4444;stroke-width:1.6;fill:none;marker-end:url(#ar);stroke-dasharray:5 4}
+    .lg{stroke:#22c55e;stroke-width:1.6;fill:none;marker-end:url(#ag)}
+    .lbl{fill:#cbd5e1;font-size:12px}
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="#6b7280"/></marker>
+    <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="#ef4444"/></marker>
+    <marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="#22c55e"/></marker>
+  </defs>
+  <rect class="bg" width="1180" height="1010"/>
+  <text class="h" x="30" y="40">Sơ đồ tải về mục VIDEO (YouTube + Facebook) – 01/12/2026</text>
+
+  <!-- Hàng 1: đầu vào -->
+  <text class="lane" x="30" y="78">① ĐẦU VÀO (trang YouTube &amp; Âm nhạc, chọn mục "Video")</text>
+  <rect class="box in" x="30" y="90" width="250" height="80"/>
+  <text class="t" x="45" y="117">Video lẻ YouTube</text><text class="s" x="45" y="138">tìm tên / dán link youtu.be</text><text class="s" x="45" y="156">→ 💾 Lưu lại</text>
+  <rect class="box in" x="310" y="90" width="250" height="80"/>
+  <text class="t" x="325" y="117">Video lẻ Facebook</text><text class="s" x="325" y="138">dán link video / reel / fb.watch</text><text class="s" x="325" y="156">(chỉ video công khai) → 💾 Lưu lại</text>
+  <rect class="box in" x="590" y="90" width="270" height="80"/>
+  <text class="t" x="605" y="117">Danh sách phát YouTube</text><text class="s" x="605" y="138">dán link list= hoặc mở từ trang kênh</text><text class="s" x="605" y="156">→ 💾 Lưu cả danh sách = 1 PHIM BỘ</text>
+  <rect class="box in" x="890" y="90" width="260" height="80"/>
+  <text class="t" x="905" y="117">Video đã tải lẻ trước đó</text><text class="s" x="905" y="138">✎ Chọn video → 📺 Gom thành</text><text class="s" x="905" y="156">phim bộ (mới hoặc có sẵn)</text>
+
+  <!-- Hàng 2: duyệt -->
+  <text class="lane" x="30" y="218">② DUYỆT</text>
+  <rect class="box warn" x="200" y="230" width="520" height="70"/>
+  <text class="t" x="215" y="257">Quản trị tự lưu → tải luôn · Thành viên → chờ duyệt 1 lần</text>
+  <text class="s" x="215" y="280">(nút Telegram ✅/❌ hoặc trang Quản trị; cả danh sách phát duyệt 1 lần)</text>
+  <path class="ln" d="M155 170 V215 H330 V228"/>
+  <path class="ln" d="M435 170 V228"/>
+  <path class="ln" d="M725 170 V215 H600 V228"/>
+
+  <!-- Hàng 2b: lập bộ -->
+  <rect class="box" x="760" y="230" width="390" height="120"/>
+  <text class="t" x="775" y="257">Lập phim bộ từ danh sách phát</text>
+  <text class="s" x="775" y="279">• Tập N = vị trí N trong danh sách gốc</text>
+  <text class="s" x="775" y="298">• Video đã tải lẻ trong Media/Video → gom vào bộ</text>
+  <text class="s" x="775" y="317">• Video bị chặn bản quyền / đã xoá / riêng tư</text>
+  <text class="s" x="790" y="336">→ giữ chỗ "TẬP TRỐNG" (chờ link Facebook)</text>
+  <path class="ln" d="M780 170 V228"/>
+
+  <!-- Hàng 3: hàng đợi + runner -->
+  <text class="lane" x="30" y="392">③ HÀNG TẢI → RUNNER</text><text class="lane" x="560" y="392">trên Ubuntu · 3 luồng: FPT .211 / VNPT .212 / Viettel .213</text>
+  <rect class="box" x="30" y="405" width="520" height="95"/>
+  <text class="t" x="45" y="432">Hàng đợi (queue.json)</text>
+  <text class="s" x="45" y="454">• Video lẻ tải TRƯỚC, video thuộc danh sách phát/kênh tải SAU</text>
+  <text class="s" x="45" y="473">• Mỗi việc: mã YouTube (11 ký tự) hoặc Facebook (dãy số)</text>
+  <text class="s" x="45" y="492">  + nguồn thay thế (nếu có) + đích (thư mục Video hoặc tập của bộ)</text>
+  <path class="ln" d="M460 300 V403"/>
+  <path class="ln" d="M955 350 V380 H520 V403"/>
+
+  <rect class="box" x="600" y="405" width="550" height="95"/>
+  <text class="t" x="615" y="432">yt-dlp tải nguồn chính</text>
+  <text class="s" x="615" y="454">YouTube ≤1080p H.264 · Facebook hd/sd · ghép hình+tiếng (ffmpeg)</text>
+  <text class="s" x="615" y="473">lỗi mạng → thử lại bằng đường Internet khác</text>
+  <text class="s" x="615" y="492">tải dở khi khởi động lại runner → tải tiếp (--continue)</text>
+  <path class="ln" d="M550 452 H598"/>
+
+  <!-- nhánh lỗi / thay thế -->
+  <rect class="box bad" x="600" y="535" width="270" height="78"/>
+  <text class="t" x="615" y="561">Nguồn chính lỗi</text>
+  <text class="s" x="615" y="582">bị chặn bản quyền / đã xoá</text>
+  <text class="s" x="615" y="600">trên YouTube (hoặc Facebook)</text>
+  <path class="lr" d="M735 500 V533"/>
+  <rect class="box ok" x="900" y="535" width="250" height="78"/>
+  <text class="t" x="915" y="561">Có nguồn thay thế?</text>
+  <text class="s" x="915" y="582">→ tự tải link bên kia</text>
+  <text class="s" x="915" y="600">(chỉ giữ 1 bản)</text>
+  <path class="lg" d="M870 574 H898"/>
+  <rect class="box warn" x="600" y="640" width="440" height="80"/>
+  <text class="t" x="615" y="666">Không có / cả hai lỗi → tập báo LỖI</text>
+  <text class="s" x="615" y="688">Thẻ "Phim bộ" → "+ Nguồn thay thế", dán link Facebook</text><text class="s" x="615" y="707">→ vào lại hàng tải, tải đúng số tập đó</text>
+  <path class="lr" d="M735 613 V638"/>
+  
+  <path class="lg" d="M600 690 H575 V502"/>
+  <text class="lbl" x="560" y="715">tải lại</text><path class="lg" d="M1100 613 V758"/><text class="lbl" x="1106" y="690">tải xong</text>
+
+  <!-- Hàng 4: Xpen -->
+  <text class="lane" x="30" y="748">④ LƯU TRÊN XPEN240</text><text class="lane" x="310" y="748">/Media – cùng ổ: chỉ đổi tên, không chép, không xoá, không ghi đè</text>
+  <rect class="box nas" x="30" y="760" width="520" height="150"/>
+  <text class="t" x="45" y="787">Video lẻ → Media/Video/</text>
+  <text class="s" x="45" y="810">&lt;Tên (Năm) {tmdb-yt-ID}&gt;/  hoặc  &lt;Tên (Năm) {tmdb-fb-ID}&gt;/</text>
+  <text class="s" x="60" y="830">[Tên] {1080p} {WEB-DL}.mp4 · .vtt · poster.jpg · info.json</text>
+  <text class="s" x="45" y="858">Tải nhầm mục → "↪ Chuyển sang…" (Âm nhạc / Karaoke / Video)</text>
+  <text class="s" x="45" y="878">Tải nhầm video → "🗑 Xoá" (thùng rác .hgvm-trash, 7 ngày)</text>
+  <path class="ln" d="M290 500 V758"/>
+
+  <rect class="box nas" x="600" y="760" width="550" height="150"/>
+  <text class="t" x="615" y="787">Phim bộ → Media/Phim-Bo/&lt;Tên bộ (Năm) {tmdb-ser-mã}&gt;/</text>
+  <text class="s" x="630" y="810">[Tên tập] - S01E01 - {1080p} {WEB-DL}.mp4   ← từ YouTube</text>
+  <text class="s" x="630" y="829">[Tên tập] - S01E02 - {720p} {WEB-DL}.mp4    ← từ Facebook (thay thế)</text>
+  <text class="s" x="630" y="848">[Tên tập] - S01E03 - …  ·  info.json · poster.jpg (của bộ)</text>
+  <text class="s" x="630" y="867">.goc/  (ẩn: info.json, ảnh gốc của video đã gom – không xoá)</text>
+  <text class="s" x="615" y="893">Video đã gom: giữ lịch sử xem; tìm lại báo "Trong phim bộ", không tải lại</text>
+  <path class="ln" d="M780 500 V520 H585 V745 H700 V758" style="display:none"/>
+
+  <!-- Hàng 5: xem -->
+  <rect class="box ok" x="30" y="935" width="1120" height="55"/>
+  <text class="t" x="45" y="960">⑤ Quét thư viện → XEM: web · app điện thoại · TV</text>
+  <text class="s" x="45" y="980">Video lẻ: mục YouTube (Video). Phim bộ: thẻ "Phim bộ" + danh mục "Phim bộ (YouTube/Facebook)" – danh sách tập, xem tiếp tập sau như phim bộ thường.</text>
+  <path class="ln" d="M290 910 V933"/>
+  <path class="ln" d="M875 910 V933"/>
+</svg>

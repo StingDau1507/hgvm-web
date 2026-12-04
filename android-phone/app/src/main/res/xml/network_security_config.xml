@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Ở nhà: gọi thẳng dịch vụ HGVM trong LAN (HTTP, như app TV; video vẫn mã hoá AES-128).
+     Ở ngoài: cổng nội bộ 127.0.0.1 của đường hầm (đã mã hoá WireGuard). -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">127.0.0.1</domain>
+        <domain includeSubdomains="false">192.168.88.243</domain>
+    </domain-config>
+</network-security-config>

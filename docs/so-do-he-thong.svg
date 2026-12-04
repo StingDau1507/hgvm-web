@@ -1,0 +1,270 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="1045" viewBox="0 -60 1280 1045" font-family="Noto Sans, DejaVu Sans, sans-serif" role="img" aria-label="Sơ đồ hệ thống HGVM Phim">
+<defs><style>
+
+
+
+
+
+
+
+
+
+
+svg text{fill:#1d1d1b;font-family:inherit}
+.t{font-size:14px;font-weight:600}.s{font-size:12px;fill:#6b6b66}.bt{font-size:12px;font-weight:600;fill:#6b6b66;letter-spacing:.04em}
+.lb{font-size:11.5px;fill:#1d1d1b}
+.band{fill:#ecebe6}
+.dev{fill:#e3edf9;stroke:#3b6fb6}.edge{fill:#fbefd9;stroke:#b7791f}.svc{fill:#e2f3e8;stroke:#2f855a}
+.sto{fill:#ececec;stroke:#6b6b66}.ext{fill:#efe7f8;stroke:#7a4cc2}.old{fill:none;stroke:#6b6b66;stroke-dasharray:5 4}
+.inner{fill:#f7f7f5;stroke:#2f855a;stroke-opacity:.5}
+.innew{fill:#f7f7f5;stroke:#d6336c}
+rect{stroke-width:1.5}
+.ar{fill:none;stroke:#8a8a84;stroke-width:1.6;marker-end:url(#a)}
+.ar.tun{stroke:#d6336c;stroke-dasharray:6 4;marker-end:url(#an)}
+.ar.ro{stroke:#6b6b66}
+.ar.wr{stroke:#c2410c;stroke-width:2;marker-end:url(#aw)}
+.lbg{fill:#f7f7f5}
+.newtag{fill:#d6336c;font-size:11px;font-weight:700}
+
+
+
+ text{fill:#1d1d1b}</style>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#8a8a84"/></marker>
+<marker id="an" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#d6336c"/></marker>
+<marker id="aw" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#c2410c"/></marker>
+</defs><rect x="0" y="-60" width="1280" height="1045" fill="#f7f7f5"/><text x="12" y="-30" style="font-size:20px;font-weight:700">Sơ đồ vận hành HGVM Phim – cập nhật 27/11/2026 14:35</text>
+
+<!-- dải nền -->
+<rect class="band" x="8" y="10" width="944" height="140" rx="10"/>
+<text class="bt" x="20" y="30">THIẾT BỊ XEM</text>
+<rect class="band" x="8" y="190" width="944" height="140" rx="10"/>
+<text class="bt" x="20" y="210">LỐI VÀO (DOCKER)</text>
+<rect class="band" x="8" y="370" width="944" height="405" rx="10"/>
+<text class="bt" x="20" y="390">DỊCH VỤ PHIM</text>
+<rect class="band" x="8" y="810" width="944" height="165" rx="10"/>
+<text class="bt" x="20" y="830">LƯU TRỮ &amp; PHẦN CỨNG</text>
+<rect class="band" x="972" y="10" width="300" height="965" rx="10"/>
+<text class="bt" x="986" y="30">BÊN NGOÀI / PHỤ TRỢ</text>
+
+<!-- THIẾT BỊ -->
+<rect class="dev" x="20" y="45" width="190" height="92" rx="8"/>
+<text class="t" x="32" y="68">Trình duyệt</text>
+<text class="s" x="32" y="88">PC / laptop trong nhà</text>
+<text class="s" x="32" y="105">LAN 192.168.88.0/24</text>
+<text class="s" x="32" y="122">hoặc Tailscale</text>
+
+<rect class="dev" x="225" y="45" width="190" height="92" rx="8"/>
+<text class="t" x="237" y="68">App điện thoại</text>
+<text class="s" x="237" y="88">vn.hgvm.phone 0.3.1</text>
+<text class="s" x="237" y="105">tự chọn: ở nhà → Caddy,</text>
+<text class="s" x="237" y="122">ở ngoài → đường hầm</text>
+
+<rect class="dev" x="430" y="45" width="250" height="92" rx="8"/>
+<text class="t" x="442" y="68">Thiết bị ở ngoài nhà</text>
+<text class="s" x="442" y="88">4G / công ty / nhà người thân</text>
+<text class="s" x="442" y="105">thiết bị mới phải được duyệt</text>
+<text class="s" x="442" y="122">NetBird nhúng trong app</text>
+
+<rect class="dev" x="700" y="45" width="240" height="92" rx="8"/>
+<text class="t" x="712" y="68">App Android TV</text>
+<text class="s" x="712" y="88">XGIMI, Sony, Sky… 1.3.0</text>
+<text class="s" x="712" y="105">Wi-Fi HGVM-IoT 192.168.40.x</text>
+<text class="s" x="712" y="122">1.4.0 (đường hầm) chưa phát hành</text>
+
+<!-- LỐI VÀO -->
+<rect class="edge" x="20" y="225" width="380" height="92" rx="8"/>
+<text class="t" x="32" y="248">caddy  :80 / :443</text>
+<text class="s" x="32" y="268">phim.hgvm.io.vn → chỉ IP trong nhà, ngoài trả 403</text>
+<text class="s" x="32" y="285">netbird.hgvm.io.vn → công khai: gRPC, relay,</text>
+<text class="s" x="32" y="302">/hgvm/enroll (→ hgvm-tv); dashboard chỉ trong nhà</text>
+
+<rect class="edge" x="420" y="225" width="200" height="92" rx="8"/>
+<text class="t" x="432" y="248">netbird-server</text>
+<text class="s" x="432" y="268">quản lý + signal + relay</text>
+<text class="s" x="432" y="285">STUN UDP 3478</text>
+<text class="s" x="432" y="302">dải 10.77.0.0/16</text>
+
+<rect class="edge" x="640" y="225" width="190" height="92" rx="8"/>
+<text class="t" x="652" y="248">hgvm-gate</text>
+<text class="s" x="652" y="268">IP hầm 10.77.173.220</text>
+<text class="s" x="652" y="285">:80 → web 8090</text>
+<text class="s" x="652" y="302">:8092 → hgvm-tv</text>
+
+<!-- hgvm-movie -->
+<rect class="svc" x="20" y="405" width="600" height="360" rx="8"/>
+<text class="t" x="32" y="428">hgvm-movie  (Docker · Starlette :8000 → 127.0.0.1:8090)</text>
+<rect class="inner" x="32" y="440" width="282" height="52" rx="6"/>
+<text class="lb" x="44" y="461">Web React + API · đăng nhập, hồ sơ,</text>
+<text class="lb" x="44" y="479">giới hạn thiết bị, /admin (chỉ LAN)</text>
+<rect class="inner" x="326" y="440" width="282" height="52" rx="6"/>
+<text class="lb" x="338" y="461">Phát phim: ffmpeg → fMP4 HLS, mỗi</text>
+<text class="lb" x="338" y="479">đoạn mã hoá AES-GCM, chống IDM</text>
+<rect class="inner" x="32" y="500" width="282" height="52" rx="6"/>
+<text class="lb" x="44" y="521">Quét thư viện + TMDB + dịch tên/tóm</text>
+<text class="lb" x="44" y="539">tắt · kiểm tra tiếng Việt từng file</text>
+<rect class="inner" x="326" y="500" width="282" height="52" rx="6"/>
+<text class="lb" x="338" y="521">Yêu cầu phim: tìm 5 nguồn cloud, chấm</text>
+<text class="lb" x="338" y="539">chất lượng + tiếng Việt → giao việc tải</text>
+<rect class="innew" x="32" y="560" width="282" height="72" rx="6"/>
+<text class="newtag" x="44" y="578">MỚI · AIOStreams (chỉ tải, không phát)</text>
+<text class="lb" x="44" y="596">cloud không có → tự tải bản thuyết minh</text>
+<text class="lb" x="44" y="612">› Vietsub ≥ 720p · hợp hệ thống (H.264)</text>
+<text class="lb" x="44" y="628">ghi nhãn Vietsub dính trên hình</text>
+<rect class="innew" x="326" y="560" width="282" height="72" rx="6"/>
+<text class="newtag" x="338" y="578">MỚI · Hoàn thiện thư viện (tự động)</text>
+<text class="lb" x="338" y="596">phim thiếu tiếng Việt → tìm bản TM/Vietsub</text>
+<text class="lb" x="338" y="612">phim dưới 720p → tải bản ≥ 720p thay</text>
+<text class="lb" x="338" y="628">(đúng phim, tiếng Việt không kém)</text>
+<rect class="innew" x="32" y="640" width="576" height="82" rx="6"/>
+<text class="newtag" x="44" y="658">MỚI · Dọn phim – mọi việc chờ duyệt (nút Telegram / Quản trị)</text>
+<text class="lb" x="44" y="676">Phim thành viên yêu cầu: xem xong + 14 ngày → thùng rác 7 ngày (phim chỉ có ở LTTA/AIO: giữ mãi)</text>
+<text class="lb" x="44" y="693">Thư viện: ổ &gt; 80% → chuyển sang Xpen kia (nếu ≤ 70%) · không thì dọn tới 75%, chỉ phim có ở TV1K</text>
+<text class="lb" x="44" y="710">Thứ tự: đã chuyển sang → điểm thấp / &lt; 720p → không ai xem ≥ 180 ngày → hot / bất hủ sau cùng</text>
+<text class="s" x="32" y="742">Chỉ ĐỌC NAS. Việc ghi NAS (tải, nhập, chuyển, dọn) giao cho dịch vụ trên host</text>
+<text class="s" x="32" y="758">qua file data/import (queue.json, cleanup.json) – bên kia kiểm tra lại theo luật riêng.</text>
+
+<!-- hgvm-tv -->
+<rect class="svc" x="640" y="405" width="300" height="128" rx="8"/>
+<text class="t" x="652" y="428">hgvm-tv  (tvsvc :8092, mạng host)</text>
+<text class="s" x="652" y="450">• API app TV: ghép tài khoản, cập nhật</text>
+<text class="s" x="652" y="469">• Cổng gia nhập hầm: setup key 1 lần</text>
+<text class="s" x="652" y="488">• Thiết bị mới từ Internet: chờ duyệt</text>
+<text class="s" x="652" y="507">• Tự dọn thiết bị cũ / bỏ 60 ngày</text>
+<text class="s" x="652" y="524">Dùng chung DB với hgvm-movie</text>
+
+<!-- hgvm-import-runner -->
+<rect class="svc" x="640" y="545" width="300" height="220" rx="8" style="stroke-dasharray:6 3"/>
+<text class="t" x="652" y="568">hgvm-import-runner  (host, systemd)</text>
+<text class="s" x="652" y="590">• Chép từ cloud (rclone) → Download-new</text>
+<text class="newtag" x="652" y="610">MỚI</text>
+<text class="s" x="684" y="610">Tải AIOStreams: HTTP (curl),</text>
+<text class="s" x="652" y="627">  HLS ghép bằng ffmpeg, phụ đề Việt rời</text>
+<text class="s" x="652" y="647">• Chạy auto_import → đưa vào thư viện</text>
+<text class="newtag" x="652" y="667">MỚI</text>
+<text class="s" x="684" y="667">Chuyển phim sang Xpen kia (rsync,</text>
+<text class="s" x="652" y="684">  so khớp, đổi đường dẫn DB rồi mới xoá)</text>
+<text class="s" x="652" y="703">• Thùng rác .hgvm-trash → xoá hẳn khi hết hạn</text>
+<text class="s" x="652" y="722">  (giữ chờ 14 ngày, có người xem thì giữ lại)</text>
+<text class="s" x="652" y="748">Duy nhất được GHI NAS · NAS lỗi/trống → dừng</text>
+
+<!-- LƯU TRỮ -->
+<rect class="sto" x="20" y="845" width="230" height="115" rx="8"/>
+<text class="t" x="32" y="868">./data</text>
+<text class="s" x="32" y="888">hgvm.db (SQLite WAL + FTS5)</text>
+<text class="s" x="32" y="905">sao lưu tự động hằng đêm</text>
+<text class="s" x="32" y="922">cache HLS, phụ đề, ảnh</text>
+<text class="s" x="32" y="939">import/: file lệnh cho runner</text>
+
+<rect class="sto" x="265" y="845" width="220" height="115" rx="8"/>
+<text class="t" x="277" y="868">GPU chuyển mã</text>
+<text class="s" x="277" y="888">RTX 3060 NVENC (ưu tiên)</text>
+<text class="s" x="277" y="905">Intel UHD 770 VAAPI/QSV</text>
+<text class="s" x="277" y="922">H.264 8-bit: remux,</text>
+<text class="s" x="277" y="939">không cần chuyển mã</text>
+
+<rect class="sto" x="500" y="845" width="215" height="115" rx="8"/>
+<text class="t" x="512" y="868">NAS xpen240</text>
+<text class="s" x="512" y="888">Movies, TV_Shows</text>
+<text class="s" x="512" y="905">Download-new (vùng tải)</text>
+<text class="s" x="512" y="922">.hgvm-trash (thùng rác)</text>
+<text class="s" x="512" y="939">dùng 46,6% · còn 41 TB</text>
+
+<rect class="sto" x="730" y="845" width="210" height="115" rx="8"/>
+<text class="t" x="742" y="868">NAS xpen250</text>
+<text class="s" x="742" y="888">TV_Shows theo quốc gia</text>
+<text class="s" x="742" y="905">.hgvm-trash, .hgvm-moving</text>
+<text class="s" x="742" y="922">dùng 86,4% · còn 14,6 TB</text>
+
+<!-- BÊN NGOÀI -->
+<rect class="ext" x="986" y="45" width="272" height="70" rx="8"/>
+<text class="t" x="998" y="68">TMDB</text>
+<text class="s" x="998" y="88">thông tin phim, ảnh, mã IMDb</text>
+<text class="s" x="998" y="104">← hgvm-movie</text>
+
+<rect class="ext" x="986" y="130" width="272" height="70" rx="8"/>
+<text class="t" x="998" y="153">Telegram (hgvm_phim_bot)</text>
+<text class="s" x="998" y="173">duyệt thiết bị · báo phim đã có ·</text>
+<text class="s" x="998" y="189">nút Duyệt / Từ chối việc chuyển, dọn</text>
+
+<rect class="ext" x="986" y="215" width="272" height="70" rx="8" style="stroke:#d6336c"/>
+<text class="t" x="998" y="238">AIOStreams instance</text>
+<text class="s" x="998" y="258">addon Stremio · TorBox + kkphim (HLS)</text>
+<text class="s" x="998" y="274">đã bật · chỉ để tải về NAS</text>
+
+<rect class="ext" x="986" y="300" width="272" height="70" rx="8"/>
+<text class="t" x="998" y="323">Ollama</text>
+<text class="s" x="998" y="343">dịch tên / tóm tắt sang tiếng Việt</text>
+<text class="s" x="998" y="359">← hgvm-movie</text>
+
+<rect class="ext" x="986" y="385" width="272" height="70" rx="8"/>
+<text class="t" x="998" y="408">DNS / router</text>
+<text class="s" x="998" y="428">AdGuard: netbird.hgvm.io.vn → .242</text>
+<text class="s" x="998" y="444">MikroTik: không đụng tới</text>
+
+<rect class="old" x="986" y="470" width="272" height="70" rx="8"/>
+<text class="t" x="998" y="493">Bản demo cũ (vẫn chạy)</text>
+<text class="s" x="998" y="513">hgvm_web :51080, hgvm_server :51000</text>
+<text class="s" x="998" y="529">chờ tắt khi bản mới ổn định</text>
+
+<rect class="ext" x="986" y="575" width="272" height="70" rx="8"/>
+<text class="t" x="998" y="598">5 nguồn cloud (Google Drive)</text>
+<text class="s" x="998" y="618">TV1K, TV1K1: của nhà (lâu dài)</text>
+<text class="s" x="998" y="634">LTTA_2024/Meback/New: đi thuê</text>
+
+<!-- chú thích -->
+<text class="bt" x="986" y="690">CHÚ THÍCH</text>
+<line x1="990" y1="712" x2="1040" y2="712" class="ar"/>
+<text class="s" x="1050" y="716">HTTPS / HTTP / gọi nội bộ</text>
+<line x1="990" y1="736" x2="1040" y2="736" class="ar tun"/>
+<text class="s" x="1050" y="740">đường hầm NetBird (WireGuard)</text>
+<line x1="990" y1="760" x2="1040" y2="760" class="ar ro"/>
+<text class="s" x="1050" y="764">đọc NAS (chỉ đọc)</text>
+<line x1="990" y1="784" x2="1040" y2="784" class="ar wr"/>
+<text class="s" x="1050" y="788">ghi NAS (chỉ runner)</text>
+<rect x="990" y="802" width="16" height="12" rx="3" style="fill:none;stroke:#d6336c"/>
+<text class="s" x="1014" y="813">phần mới (26–27/11)</text>
+<rect x="990" y="826" width="16" height="12" rx="3" style="fill:none;stroke:#2f855a;stroke-dasharray:4 2"/>
+<text class="s" x="1014" y="837">chạy trên host, không phải Docker</text>
+<text class="s" x="990" y="866">Ở nhà: app đi thẳng qua Caddy,</text>
+<text class="s" x="990" y="882">không qua đường hầm → đỡ tải server.</text>
+
+<!-- MŨI TÊN: thiết bị -> lối vào -->
+<path class="ar" d="M115 137 L115 223"/>
+<rect class="lbg" x="121" y="170" width="92" height="18" rx="3"/><text class="lb" x="125" y="183">HTTPS, LAN</text>
+<path class="ar" d="M300 137 L300 223"/>
+<rect class="lbg" x="306" y="170" width="54" height="18" rx="3"/><text class="lb" x="310" y="183">ở nhà</text>
+<path class="ar" d="M480 137 L395 223"/>
+<rect class="lbg" x="388" y="160" width="86" height="18" rx="3"/><text class="lb" x="392" y="173">① gia nhập</text>
+<path class="ar tun" d="M610 137 L700 223"/>
+<rect class="lbg" x="620" y="160" width="132" height="18" rx="3"/><text class="lb" x="624" y="173">② hầm P2P / relay</text>
+<path class="ar" d="M890 137 L890 403"/>
+<rect class="lbg" x="842" y="260" width="100" height="34" rx="3"/><text class="lb" x="848" y="273">LAN thẳng</text><text class="lb" x="848" y="289">.243:8092</text>
+<path class="ar" d="M400 262 L418 262"/>
+<path class="ar tun" d="M620 290 L638 290" style="marker-start:url(#an)"/>
+<!-- lối vào -> dịch vụ -->
+<path class="ar" d="M150 317 L150 403"/>
+<rect class="lbg" x="156" y="350" width="120" height="18" rx="3"/><text class="lb" x="160" y="363">phim.hgvm.io.vn</text>
+<path class="ar tun" d="M670 317 L670 345 L560 345 L560 403"/>
+<rect class="lbg" x="566" y="352" width="40" height="18" rx="3"/><text class="lb" x="570" y="365">web</text>
+<path class="ar tun" d="M780 317 L780 403"/>
+<!-- giữa các dịch vụ -->
+<path class="ar" d="M622 470 L638 470" style="marker-start:url(#a)"/>
+<path class="ar" d="M622 615 L638 615"/>
+<!-- tv <-> telegram -->
+<path class="ar" d="M940 450 L960 450 L960 165 L984 165" style="marker-start:url(#a)"/>
+<!-- runner <- cloud -->
+<path class="ar" d="M984 610 L942 610"/>
+<rect class="lbg" x="944" y="588" width="38" height="16" rx="3"/><text class="lb" x="946" y="600">rclone</text>
+<!-- hgvm-movie -> lưu trữ -->
+<path class="ar" d="M135 765 L135 843"/>
+<path class="ar" d="M375 765 L375 843"/>
+<rect class="lbg" x="381" y="788" width="98" height="18" rx="3"/><text class="lb" x="385" y="801">ffmpeg chuyển mã</text>
+<path class="ar ro" d="M560 765 L560 843"/>
+<rect class="lbg" x="505" y="788" width="50" height="18" rx="3"/><text class="lb" x="508" y="801">chỉ đọc</text>
+<path class="ar ro" d="M600 765 L600 785 L790 785 L790 843"/>
+<!-- runner -> NAS (ghi) -->
+<path class="ar wr" d="M690 765 L690 843"/>
+<path class="ar wr" d="M880 765 L880 843"/>
+<path class="ar wr" d="M705 818 L860 818" style="marker-start:url(#aw)"/>
+<rect class="lbg" x="742" y="806" width="84" height="18" rx="3"/><text class="lb" x="746" y="819">chuyển ổ</text>
+</svg>

@@ -1,0 +1,118 @@
+package vn.hgvm.tv
+
+import android.content.Intent
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.Modifier
+
+sealed interface Screen {
+    val key: String
+    data object Home : Screen { override val key = "home" }
+    data class Detail(val id: String) : Screen { override val key = "detail:$id" }
+    data class Browse(val kind: String, val title: String, val sort: String = "updated", val cat: String? = null) : Screen {
+        override val key = "browse:$kind:${cat ?: ""}"
+    }
+    data object Hot : Screen { override val key = "hot" }
+    data class YtChannel(val name: String) : Screen { override val key = "ytch:$name" }
+    data class YtPlaylist(val id: String, val title: String, val channel: String) : Screen { override val key = "ytpl:$id" }
+    data object Search : Screen { override val key = "search" }
+    data object MyList : Screen { override val key = "mylist" }
+    data object Explore : Screen { override val key = "explore" }
+    /** q: tên phim mang sang từ ô Tìm kiếm (không thấy trong thư viện) -> tìm sẵn trên TMDB */
+    data class Requests(val q: String = "") : Screen { override val key = if (q.isEmpty()) "requests" else "requests:$q" }
+    data object Settings : Screen { override val key = "settings" }
+    data object Profiles : Screen { override val key = "profiles" }
+    data object YouTube : Screen { override val key = "youtube" }
+}
+
+/** Điều hướng đơn giản bằng ngăn xếp màn hình; Back = lùi một màn. */
+class Nav {
+    val stack = mutableStateListOf<Screen>(Screen.Home)
+    fun go(s: Screen) { FocusMemory.arm(); stack.add(s) }
+    fun back() { if (stack.size > 1) { FocusMemory.arm(); stack.removeAt(stack.lastIndex) } }
+    fun home() { FocusMemory.arm(); stack.clear(); stack.add(Screen.Home) }
+}
+
+class MainActivity : ComponentActivity() {
+    private val nav = Nav()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        OpenTitle.go = { nav.go(Screen.Detail(it)) }   // video YouTube đã thành tập phim bộ -> trang phim bộ
+        setContent { HgvmTheme { Root() } }
+    }
+
+    fun play(titleId: String, episodeId: String?, start: Double?, label: String) {
+        startActivity(Intent(this, PlayerActivity::class.java)
+            .putExtra("title_id", titleId).putExtra("episode_id", episodeId)
+            .putExtra("start", start ?: -1.0).putExtra("label", label))
+    }
+
+    /** Phát thẳng video YouTube (không lưu về máy chủ). */
+    fun playYt(ytId: String, title: String, channel: String?) {
+        startActivity(Intent(this, PlayerActivity::class.java)
+            .putExtra("yt", ytId).putExtra("label", title).putExtra("channel", channel ?: "").putExtra("start", -1.0))
+    }
+
+    override fun onResume() {
+        super.onResume()
+        FocusMemory.arm()   // quay về từ trình phát: đưa con trỏ về thẻ vừa chọn (1 lần)
+        Refresh.bump() // quay về từ trình phát -> tải lại "Xem tiếp", tiến độ tập
+    }
+
+    @Composable
+    private fun Root() {
+        val signedIn by App.api.signedIn.collectAsState()
+        val holder = rememberSaveableStateHolder()
+        Box(Modifier.fillMaxSize().background(Bg)) {
+            val tun by Tunnel.state.collectAsState()
+            if (!signedIn) {
+                PairScreen()
+                return@Box
+            }
+            if (Tunnel.configured && tun !is Tunnel.State.Ready) { // ở ngoài mạng nhà: chờ nối đường hầm
+                TunnelWaitScreen(tun)
+                return@Box
+            }
+            androidx.compose.runtime.LaunchedEffect(signedIn) { Profiles.refresh() }
+            val needPick by Profiles.needPick.collectAsState()
+            if (needPick == true) { // tài khoản nhiều hồ sơ: hỏi "Ai đang xem?" trước khi vào trang chủ
+                ProfilePickScreen(nav)
+                return@Box
+            }
+            val top = nav.stack.last()
+            BackHandler(enabled = nav.stack.size > 1) { nav.back() }
+            key(top.key) {
+                holder.SaveableStateProvider(top.key) {
+                    when (top) {
+                        Screen.Home -> HomeScreen(nav, ::play)
+                        is Screen.Detail -> if (top.id.startsWith("x-")) ExternalDetailScreen(top.id, nav) else DetailScreen(top.id, nav, ::play)
+                        is Screen.Browse -> BrowseScreen(top.kind, top.title, nav, top.sort, top.cat)
+                        is Screen.Hot -> HotScreen(nav)
+                        Screen.Search -> SearchScreen(nav)
+                        Screen.MyList -> MyListScreen(nav)
+                        Screen.Explore -> ExploreScreen(nav)
+                        is Screen.Requests -> RequestsScreen(nav, top.q)
+                        Screen.Settings -> SettingsScreen(nav)
+                        Screen.Profiles -> ProfilePickScreen(nav) { nav.back() }
+                        Screen.YouTube -> YouTubeScreen(nav, ::playYt, ::play)
+                        is Screen.YtChannel -> YtChannelScreen(top.name, nav, ::playYt, ::play)
+                        is Screen.YtPlaylist -> YtPlaylistScreen(top.id, top.title, top.channel, ::playYt, ::play)
+                    }
+                }
+            }
+            UpdateDialog()
+        }
+    }
+}
