@@ -13,7 +13,7 @@ from starlette.middleware import Middleware
 from starlette.responses import FileResponse, JSONResponse, Response
 from starlette.routing import Route
 
-from . import worker_api
+from . import worker_api, worker_channels
 from . import admin, aio_api, auth, backup, catalog, config, db, errors, explore, importer, notify, profiles, security, subfind, subnas, subtr, web, youtube, yt_play, yt_move, yt_series, yt_trash
 from .library import aio_fetch, charts, cleanup, cloud, discover, theatrical, thumbs, translate, viet, wishes
 from .library.scanner import ScanBusy, scanner
@@ -200,6 +200,7 @@ async def lifespan(app):
     youtube.ensure_schema()
     yt_play.ensure_schema()
     worker_api.ensure_schema()
+    worker_api.CLAIM_HOOKS[:] = [worker_channels.ensure_channels]
     standby = config.settings.standby
     if standby:
         log.warning("CHẾ ĐỘ DỰ PHÒNG (HGVM_STANDBY=1): không chạy tác vụ nền, Telegram, quản trị/đăng ký/duyệt tải")
@@ -230,7 +231,7 @@ async def lifespan(app):
     subfind.stop()
 
 
-routes = [Route("/healthz", health)] + auth.routes + profiles.routes + catalog.routes + explore.routes + errors.routes + stream_api.routes + aio_api.routes + youtube.routes + yt_play.routes + yt_trash.routes + yt_move.routes + yt_series.routes + subtr.routes + subfind.routes + admin.routes + worker_api.routes + [
+routes = [Route("/healthz", health)] + auth.routes + profiles.routes + catalog.routes + explore.routes + errors.routes + stream_api.routes + aio_api.routes + youtube.routes + yt_play.routes + yt_trash.routes + yt_move.routes + yt_series.routes + subtr.routes + subfind.routes + admin.routes + worker_api.routes + worker_channels.routes + [
     Route("/{path:path}", spa),
 ]
 

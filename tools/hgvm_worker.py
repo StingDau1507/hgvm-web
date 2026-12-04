@@ -5,6 +5,7 @@
     w.complete(id, {"path": ...}) | w.fail(id, "lỗi", retry=False) | w.release(id, delay=1800)
 Token đọc từ biến HGVM_WORKER_TOKEN (không ghi vào dòng lệnh / nhật ký).
 """
+import base64
 import json
 import os
 import ssl
@@ -73,3 +74,119 @@ class WorkerClient:
 
     def release(self, job_id, delay=0):
         return self._ok(f"/api/worker/jobs/{job_id}/release", {"delay": int(delay)})
+
+
+class ChannelSync:
+    """Giữ các kênh file (app/worker_channels.py) và đồng bộ thư mục làm việc của runner với đầu não.
+
+    sync_in(): nhận kênh còn thiếu, heartbeat (30 s), kéo file vào (ghi nguyên tử), xác nhận lệnh một lần.
+    sync_out(): đẩy file trạng thái đã đổi. held: tên kênh đang giữ -> runner chỉ chạy khối của kênh đó.
+    """
+    HB_SEC = 30
+    LOG_PUSH_SEC = 10   # nhật ký (.log) đổi liên tục khi đang chạy -> đẩy tối đa 10 s/lần
+
+    def __init__(self, client, base, names, clock=None):
+        import hashlib
+        import time
+        self._sha = lambda b: hashlib.sha256(b).hexdigest()
+        self.clock = clock or time.time
+        self.c, self.base, self.names = client, base, list(names)
+        self.held = {}      # tên -> id việc
+        self.spec = {}      # tên -> {dir, out, consume}
+        self.have = {}      # tên -> {rel: sha} file vào đang có
+        self.pushed = {}    # tên -> {rel: sha} file ra đã đẩy
+        self.hb_at = {}
+        self.log_at = {}
+        self.error = None
+
+    def _dir(self, name):
+        d = os.path.join(self.base, self.spec[name]["dir"])
+        os.makedirs(d, exist_ok=True)
+        return d
+
+    def _drop(self, name):
+        for m in (self.held, self.have, self.pushed, self.hb_at):
+            m.pop(name, None)
+
+    def sync_in(self):
+        self.error = None
+        try:
+            for n in self.names:
+                if n in self.held:
+                    continue
+                job = self.c.claim(["channel:" + n])
+                if job:
+                    self.held[n] = job["id"]
+                    self.hb_at[n] = self.clock()
+            for n, jid in list(self.held.items()):
+                if self.clock() - self.hb_at.get(n, 0) >= self.HB_SEC:
+                    if not self.c.heartbeat(jid):
+                        self._drop(n)
+                        continue
+                    self.hb_at[n] = self.clock()
+                st, b = self.c._post(f"/api/worker/channel/{n}/pull", {"have": self.have.get(n, {})})
+                if st == 409:
+                    self._drop(n)
+                    continue
+                if st != 200:
+                    raise WorkerError(f"pull {n}: HTTP {st}")
+                self.spec[n] = b["spec"]
+                d, have = self._dir(n), self.have.setdefault(n, {})
+                acks = {}
+                for rel, b64 in (b.get("files") or {}).items():
+                    data = base64.b64decode(b64)
+                    p = os.path.join(d, rel)
+                    os.makedirs(os.path.dirname(p), exist_ok=True)
+                    tmp = os.path.join(os.path.dirname(p), "." + os.path.basename(p) + ".tmp")
+                    with open(tmp, "wb") as f:
+                        f.write(data)
+                    os.replace(tmp, p)
+                    if rel in self.spec[n]["consume"]:
+                        acks[rel] = self._sha(data)      # lệnh một lần: không nhớ vào have (runner sẽ xoá)
+                    else:
+                        have[rel] = self._sha(data)
+                for rel in b.get("delete") or []:
+                    try:
+                        os.remove(os.path.join(d, rel))
+                    except OSError:
+                        pass
+                    have.pop(rel, None)
+                if acks:
+                    self.c._ok(f"/api/worker/channel/{n}/ack", {"acks": acks})
+        except (WorkerError, OSError, ValueError) as e:
+            self.error = f"kênh: {str(e)[:200]}"
+        return set(self.held)
+
+    def sync_out(self):
+        for n in list(self.held):
+            if n not in self.spec:
+                continue
+            import re
+            d, pushed, files = self._dir(n), self.pushed.setdefault(n, {}), {}
+            names = list(self.spec[n]["out"])
+            if self.spec[n].get("out_re"):
+                rx = re.compile(self.spec[n]["out_re"])
+                names += sorted(f for f in os.listdir(d) if rx.fullmatch(f))
+            log_due = self.clock() - self.log_at.get(n, 0) >= self.LOG_PUSH_SEC
+            for rel in names:
+                if rel.endswith(".log") and not log_due:
+                    continue
+                try:
+                    data = open(os.path.join(d, rel), "rb").read()
+                except OSError:
+                    continue
+                h = self._sha(data)
+                if pushed.get(rel) != h:
+                    files[rel] = (base64.b64encode(data).decode(), h)
+            if not files:
+                continue
+            try:
+                st, _ = self.c._post(f"/api/worker/channel/{n}/push", {"files": {k: v[0] for k, v in files.items()}})
+                if st == 409:
+                    self._drop(n)
+                elif st == 200:
+                    pushed.update({k: v[1] for k, v in files.items()})
+                    if any(k.endswith(".log") for k in files):
+                        self.log_at[n] = self.clock()
+            except OSError as e:
+                self.error = f"kênh: {str(e)[:200]}"

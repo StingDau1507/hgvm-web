@@ -25,6 +25,7 @@ from . import db, security
 from .web import ApiError, body, ip_of, ok, route
 
 LEASE_SEC = 120
+CLAIM_HOOKS = []   # gọi trước mỗi lần worker nhận việc (vd worker_channels.ensure_channels: tạo lại kênh nếu thiếu)
 RETRY_BASE_SEC = 60
 
 SCHEMA = """
@@ -238,6 +239,8 @@ async def api_claim(request):
     w = _worker(request)
     b = await body(request)
     kinds = b.get("kinds")
+    for hook in CLAIM_HOOKS:
+        hook()
     job = claim(w, kinds if isinstance(kinds, list) and kinds else None)
     return ok({"job": job})
 

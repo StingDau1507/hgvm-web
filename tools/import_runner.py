@@ -1970,6 +1970,27 @@ class Runner:
         self.yt_trash = YtTrash(self, a)
         self.yt_move = YtMove(self, a)
         self.yt_series = YtSeries(self, a)
+        # GĐ B: --channels (+ --brain-url, HGVM_WORKER_TOKEN) -> chạy trên máy worker, nhận việc/gửi trạng thái qua kênh
+        # file của đầu não; chỉ chạy khối thuộc kênh đang giữ. Không có --channels: chạy mọi khối như cũ.
+        self.chsync = None
+        names = [x.strip() for x in (getattr(a, "channels", "") or "").split(",") if x.strip()]
+        if names:
+            from hgvm_worker import ChannelSync, WorkerClient
+            caps = {k: True for k in (getattr(a, "caps", "") or "").split(",") if k}
+            self.chsync = ChannelSync(WorkerClient(a.brain_url, caps=caps), a.data, names)
+
+    LABELS = {"tick": "", "fetcher": "tải cloud", "cleaner": "dọn phim", "yt": "tải YouTube", "yt_trash": "xoá video YouTube",
+              "yt_move": "chuyển mục video YouTube", "yt_series": "gom phim bộ", "subs": "chép phụ đề ra NAS"}
+    BLOCKS = {"import": ["tick"], "fetch": ["fetcher", "cleaner"], "yt-admin": ["yt_trash", "yt_move", "yt_series"],
+              "subs": ["subs"]}
+
+    def runs(self, block):
+        """Khối có được chạy vòng này không (chế độ kênh: chỉ khối thuộc kênh đang giữ; YouTube tải đi riêng --yt-api)."""
+        if not self.chsync:
+            return True
+        if block == "yt":
+            return bool(getattr(self.a, "yt_api", ""))
+        return any(block in self.BLOCKS.get(n, []) for n in self.chsync.held)
 
     def p(self, name):
         return os.path.join(self.dir, name)
@@ -2050,41 +2071,32 @@ class Runner:
     def loop(self):
         stop = []
         signal.signal(signal.SIGTERM, lambda *_: stop.append(1))
+        hello = False
         while not stop:
-            try:
-                self.tick()
-            except Exception as e:  # noqa – dịch vụ không được chết vì một lỗi lẻ
-                print("lỗi:", e, file=sys.stderr, flush=True)
-            try:
-                self.fetcher.tick()
-            except Exception as e:  # noqa
-                print("lỗi tải cloud:", repr(e), file=sys.stderr, flush=True)
-            try:
-                self.cleaner.tick()
-            except Exception as e:  # noqa
-                print("lỗi dọn phim:", repr(e), file=sys.stderr, flush=True)
-            try:
-                self.yt.tick()
-            except Exception as e:  # noqa
-                print("lỗi tải YouTube:", repr(e), file=sys.stderr, flush=True)
-            try:
-                self.yt_trash.tick()
-            except Exception as e:  # noqa
-                print("lỗi xoá video YouTube:", repr(e), file=sys.stderr, flush=True)
-            try:
-                self.yt_move.tick()
-            except Exception as e:  # noqa
-                print("lỗi chuyển mục video YouTube:", repr(e), file=sys.stderr, flush=True)
-            try:
-                self.yt_series.tick()
-            except Exception as e:  # noqa
-                print("lỗi gom phim bộ:", repr(e), file=sys.stderr, flush=True)
-            try:
-                self.subs.tick()
-            except Exception as e:  # noqa
-                print("lỗi chép phụ đề ra NAS:", repr(e), file=sys.stderr, flush=True)
+            if self.chsync:
+                if not hello:
+                    try:
+                        self.chsync.c.hello()
+                        hello = True
+                    except Exception as e:  # noqa
+                        print("kênh: chưa chào được đầu não:", repr(e), file=sys.stderr, flush=True)
+                self.chsync.sync_in()
+                if self.chsync.error:
+                    print(self.chsync.error, file=sys.stderr, flush=True)
+            for name, fn in (("tick", self.tick), ("fetcher", self.fetcher.tick), ("cleaner", self.cleaner.tick),
+                             ("yt", self.yt.tick), ("yt_trash", self.yt_trash.tick), ("yt_move", self.yt_move.tick),
+                             ("yt_series", self.yt_series.tick), ("subs", self.subs.tick)):
+                if not self.runs(name):
+                    continue
+                try:
+                    fn()
+                except Exception as e:  # noqa – dịch vụ không được chết vì một lỗi lẻ
+                    print(f"lỗi {self.LABELS[name]}:", repr(e), file=sys.stderr, flush=True)
+            if self.chsync:
+                self.chsync.sync_out()
             time.sleep(2)
-        self.yt.stop_all()  # tắt dịch vụ -> dừng yt-dlp, lần sau tải tiếp
+        if self.runs("yt"):
+            self.yt.stop_all()  # tắt dịch vụ -> dừng yt-dlp, lần sau tải tiếp
         if self.fetcher.copy:  # tắt dịch vụ -> dừng rclone, file dở sẽ chép lại
             proc = self.fetcher.copy[0]
             proc.terminate()
@@ -2124,6 +2136,10 @@ def main():
                     help="địa chỉ nguồn cho yt-dlp, mỗi địa chỉ một luồng tải song song (vd. 192.168.88.211,192.168.88.212,192.168.88.213); rỗng = 1 luồng như cũ")
     ap.add_argument("--yt-api", default=os.environ.get("HGVM_YT_API", ""),
                     help="GĐ B: URL đầu não (vd https://phim.hgvm.io.vn) – nhận việc YouTube qua API (token: HGVM_WORKER_TOKEN); trống = queue.json như cũ")
+    ap.add_argument("--brain-url", default=os.environ.get("HGVM_BRAIN_URL", ""), help="GĐ B: URL đầu não cho --channels")
+    ap.add_argument("--channels", default=os.environ.get("HGVM_RUNNER_CHANNELS", ""),
+                    help="GĐ B: kênh nhận qua API (fetch,yt-admin,subs,import); trống = chạy mọi khối, đọc file như cũ")
+    ap.add_argument("--caps", default=os.environ.get("HGVM_WORKER_CAPS", ""), help="khả năng worker, vd nas_write,cloud_mounts")
     ap.add_argument("--yt-cookies", default=os.environ.get("HGVM_YT_COOKIES", "none"), help="cookie YouTube: none (mặc định, tải không cookie) / rỗng = <data>/../yt-cookies.txt do quản trị tải lên / đường dẫn khác")
     a = ap.parse_args()
     # "none" = tải không cookie (29/11/2026 người dùng chọn chạy không cookie Premium; muốn dùng lại: --yt-cookies "" hoặc đường dẫn)
