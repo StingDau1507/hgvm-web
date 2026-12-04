@@ -7,6 +7,9 @@ services:
     restart: unless-stopped
     env_file: .env
     environment:
+      # vai trò (GĐ A, hook hgvm-role): mặc định = như cũ (ghi được, scheduler bật)
+      HGVM_STANDBY: "${HGVM_STANDBY:-0}"
+      HGVM_SCHEDULER: "${HGVM_SCHEDULER:-1}"
       HGVM_ROOTS: xpen240=/media/xpen240,xpen250=/media/xpen250
       HGVM_HOST_ROOTS: xpen240=/mnt/xpen240,xpen250=/mnt/xpen250
       HGVM_MOVIE_DIRS: xpen240:Movies,xpen240:Media   # Media = phần YouTube (Video, Am-Nhac) do runner tải
