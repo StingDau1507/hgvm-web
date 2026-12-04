@@ -5,9 +5,10 @@ Vai trò: brain (đầu não: web ghi được, Telegram, scheduler, NetBird…)
          | fenced (vừa mất quyền: dừng ngay dịch vụ đầu não rồi về secondary).
 
 Nhân chứng = file lease trên NAS (thư mục ghi được qua tài khoản hgvm-writer):
-    <lease_dir>/lease.json  {"holder": "178"|"home", "epoch": N, "seq": M, "host": ..., "note": ...}
-- Đầu não gia hạn mỗi RENEW_SEC (seq+1). Tuổi lease đo bằng GIỜ NAS: mtime(file thăm dò vừa ghi) − mtime(lease.json),
-  cả hai do NAS đặt, không so với đồng hồ máy. Thêm lớp thứ hai: lease chỉ coi là "chết" khi nội dung (seq) KHÔNG đổi
+    <lease_dir>/lease.json  {"holder": "178"|"home", "epoch": N, "seq": M, "renewed_nas": giờ NAS lúc ghi, ...}
+- Đầu não gia hạn mỗi RENEW_SEC (seq+1). Tuổi lease đo bằng GIỜ NAS đọc qua SMB2 (smb_time.py): giờ NAS bây giờ −
+  renewed_nas; không dùng đồng hồ máy, không dùng mtime (máy ghi đặt mtime – thử lệch +300 s 04/12/2026). Mốc vượt giờ
+  NAS > SKEW_TOL_SEC hoặc thiếu mốc = BẤT THƯỜNG: cảnh báo, không tin -> không nhận quyền. Thêm lớp thứ hai: lease chỉ coi là "chết" khi nội dung (seq) KHÔNG đổi
   trong STALE_SEC đo bằng đồng hồ đơn điệu (monotonic) của chính máy đang xem.
 - Nhận quyền chỉ khi ĐỦ: lease của máy kia chết (cả 2 cách đo ≥ STALE_SEC) + máy kia không trả lời qua MỌI đường
   ≥ PEER_DOWN_SEC + đọc/ghi NAS được. Nhận = ghi holder=mình, epoch+1, rồi đọc lại đúng mới lên brain.
@@ -33,11 +34,18 @@ import time
 import urllib.request
 import ssl
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from smb_time import smb_server_time  # noqa: E402
+
 RENEW_SEC = 30
 STALE_SEC = 180        # lease chết khi không gia hạn ≥ 3 phút (giờ NAS + monotonic)
 PEER_DOWN_SEC = 90     # máy kia im lặng qua mọi đường ≥ 90 s
 ISOLATED_SEC = 120     # brain mất cả NAS lẫn gateway ≥ 2 phút -> tự fenced
 PRIO = {"brain": 50, "secondary": 0, "fenced": -254}
+SKEW_TOL_SEC = 5       # mốc lease vượt giờ NAS quá chừng này = bất thường (cảnh báo, không tin)
+# GIỜ NAS: đọc qua SMB2 (smb_time.py, trường SystemTime) – KHÔNG dùng mtime: thử 04/12/2026 lệch +300 s cho thấy file mới /
+# ghi đè lấy mtime theo MÁY GHI (chỉ đổi tên mới do NAS đặt). Lease mang renewed_nas = giờ NAS lúc ghi (do máy ghi đọc qua
+# SMB), tuổi = giờ NAS bây giờ - renewed_nas -> không phụ thuộc đồng hồ máy nào.
 
 log = logging.getLogger("hgvm-role")
 
@@ -74,23 +82,13 @@ class Lease:
         self.d = d
         self.path = os.path.join(d, "lease.json")
 
-    def nas_now(self):
-        """Giờ NAS: ghi file thăm dò, đọc mtime (NAS đặt)."""
-        p = os.path.join(self.d, ".probe-%s" % socket.gethostname())
-        with open(p, "w") as f:
-            f.write(str(time.time()))
-            f.flush()
-            os.fsync(f.fileno())
-        return os.stat(p).st_mtime
-
     def read(self):
-        """(lease|None, mtime|None). OSError khi không đọc được NAS."""
+        """lease | None (chưa có file). OSError khi không đọc được NAS."""
         os.listdir(self.d)                       # chạm thư mục: lỗi nếu NAS mất
         if not os.path.exists(self.path):
-            return None, None
+            return None
         with open(self.path) as f:
-            data = json.load(f)
-        return data, os.stat(self.path).st_mtime
+            return json.load(f)
 
     def write(self, data):
         tmp = self.path + ".tmp-%s" % socket.gethostname()
@@ -99,6 +97,23 @@ class Lease:
             f.flush()
             os.fsync(f.fileno())
         os.replace(tmp, self.path)
+
+
+def make_nas_clock(cfg):
+    """Hàm trả giờ NAS (giây epoch) qua SMB2; lỗi -> OSError/ValueError (coi như không đọc được NAS)."""
+    ip = cfg.get("nas_ip", "192.168.88.240")
+    return lambda: smb_server_time(ip)
+
+
+def lease_age(lease, nas_now):
+    """(tuổi theo giờ NAS | None, bất_thường | None). None = KHÔNG tin mốc -> không bao giờ coi là lease chết."""
+    rn = lease.get("renewed_nas") if isinstance(lease, dict) else None
+    if not isinstance(rn, (int, float)) or isinstance(rn, bool):
+        return None, "lease không có mốc giờ NAS (renewed_nas) – không tin tuổi lease"
+    age = nas_now - rn
+    if age < -SKEW_TOL_SEC:
+        return None, "mốc lease vượt giờ NAS %.0f s (> %d s) – không tin tuổi lease" % (-age, SKEW_TOL_SEC)
+    return max(age, 0.0), None
 
 
 # ---------------------------------------------------------------- kiểm tra máy kia
@@ -134,8 +149,11 @@ def peer_alive(cfg):
 
 # ---------------------------------------------------------------- vòng chạy
 class Daemon:
-    def __init__(self, cfg, observe=False, clock=time.monotonic):
+    def __init__(self, cfg, observe=False, clock=time.monotonic, nas_clock=None):
         self.cfg, self.observe, self.clock = cfg, observe, clock
+        self.nas_clock = nas_clock or make_nas_clock(cfg)
+        self.anomaly = None
+        self.skew_warned = None
         self.me = cfg["me"]
         self.lease = Lease(cfg["lease_dir"])
         self.role = None
@@ -169,7 +187,7 @@ class Daemon:
             f.write("%d\n" % PRIO.get(self.role, 0))
         os.replace(os.path.join(d, "prio.tmp"), os.path.join(d, "prio"))
         with open(os.path.join(d, "state.json.tmp"), "w") as f:
-            json.dump(dict(role=self.role, me=self.me, at=time.time(), **(extra or {})), f)
+            json.dump(dict(role=self.role, me=self.me, at=time.time(), lease_anomaly=self.anomaly, **(extra or {})), f)
         os.replace(os.path.join(d, "state.json.tmp"), os.path.join(d, "state.json"))
 
     def step(self):
@@ -178,15 +196,30 @@ class Daemon:
             self.last_seen_peer = now
         if ping_ok(self.cfg.get("gateway", "192.168.88.1")):
             self.last_gw = now
-        nas_ok, lease, age = True, None, None
+        nas_ok, lease, age, nas_now, anomaly = True, None, None, None, None
         try:
-            lease, mtime = self.lease.read()
-            age = (self.lease.nas_now() - mtime) if (mtime and not self.observe) else (
-                (time.time() - mtime) if mtime else None)   # observe không ghi file thăm dò -> tạm dùng giờ máy
+            lease = self.lease.read()
+            nas_now = self.nas_clock()
+            if lease is not None:
+                age, anomaly = lease_age(lease, nas_now)
             self.last_nas = now
         except (OSError, ValueError) as e:
             nas_ok = False
-            log.error("không đọc được lease trên NAS: %s", e)
+            log.error("không đọc được lease/giờ NAS: %s", e)
+        if anomaly != self.anomaly:
+            if anomaly:
+                log.warning("LEASE BẤT THƯỜNG: %s (lease=%s)", anomaly, lease)
+            else:
+                log.warning("lease hết bất thường")
+            self.anomaly = anomaly
+            if self.role:
+                self._write_state()
+        if nas_now is not None:
+            skew = time.time() - nas_now
+            bad = abs(skew) > SKEW_TOL_SEC
+            if bad != bool(self.skew_warned):
+                log.warning("giờ máy này lệch NAS %+.1f s%s", skew, "" if bad else " – đã ổn")
+                self.skew_warned = bad
         key = json.dumps(lease, sort_keys=True) if lease else None
         if key != self.last_lease_key:
             self.last_lease_key, self.lease_changed_at = key, now
@@ -204,9 +237,9 @@ class Daemon:
                 data = {"holder": self.me, "epoch": int(lease.get("epoch", 0)) + 1, "seq": 0}
             else:
                 data = dict(lease, seq=int(lease.get("seq", 0)) + 1)
-            data.update(host=socket.gethostname(), renewed_at=time.time())
+            data.update(host=socket.gethostname(), renewed_at=time.time(), renewed_nas=nas_now)
             self.lease.write(data)
-            back, _ = self.lease.read()
+            back = self.lease.read()
             if not back or back.get("holder") != self.me or back.get("epoch") != data["epoch"]:
                 log.error("ghi lease xong đọc lại không khớp (%s) – KHÔNG lên brain", back)
                 new = "fenced" if self.role == "brain" else "secondary"
@@ -275,21 +308,23 @@ def main(argv=None):
     if a.cmd == "run":
         Daemon(cfg, observe=a.observe).run()
     elif a.cmd == "status":
-        data, mtime = lease.read()
-        print(json.dumps({"lease": data, "age_nas": None if not mtime else round(lease.nas_now() - mtime, 1)},
-                         ensure_ascii=False))
+        data, nas_now = lease.read(), make_nas_clock(cfg)()
+        age, anomaly = lease_age(data, nas_now) if data else (None, None)
+        print(json.dumps({"lease": data, "age_nas": None if age is None else round(age, 1), "anomaly": anomaly,
+                          "may_lech_nas": round(time.time() - nas_now, 1)}, ensure_ascii=False))
     elif a.cmd == "init":
-        data, _ = lease.read()
+        data = lease.read()
         if data:
             sys.exit("lease đã có: %s – không khởi tạo đè" % data)
-        lease.write({"holder": a.holder, "epoch": 1, "seq": 0, "host": socket.gethostname(), "note": "init"})
+        lease.write({"holder": a.holder, "epoch": 1, "seq": 0, "host": socket.gethostname(), "note": "init",
+                     "renewed_at": time.time(), "renewed_nas": make_nas_clock(cfg)()})
         print("đã tạo lease holder=%s epoch=1" % a.holder)
     elif a.cmd == "handback-lease":
-        data, _ = lease.read()
+        data = lease.read()
         if not data:
             sys.exit("chưa có lease")
         lease.write({"holder": a.to, "epoch": int(data["epoch"]) + 1, "seq": 0, "host": socket.gethostname(),
-                     "note": "handback"})
+                     "note": "handback", "renewed_at": time.time(), "renewed_nas": make_nas_clock(cfg)()})
         print("lease -> %s epoch=%d" % (a.to, int(data["epoch"]) + 1))
 
 

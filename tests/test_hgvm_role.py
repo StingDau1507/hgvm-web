@@ -9,6 +9,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(__file__)), "too
 import hgvm_role as hr  # noqa: E402
 
 S, P = hr.STALE_SEC, hr.PEER_DOWN_SEC
+NAS = {"t": 1_000_000.0}      # giờ NAS giả (thay smb_time trong test)
 L_HOME = {"holder": "home", "epoch": 3, "seq": 10}
 L_178 = {"holder": "178", "epoch": 4, "seq": 0}
 
@@ -71,6 +72,8 @@ class Clock:
 
 @pytest.fixture
 def env(tmp_path, monkeypatch):
+    NAS["t"] = 1_000_000.0
+    monkeypatch.setattr(hr, "make_nas_clock", lambda cfg: lambda: NAS["t"])
     state = {"peer": True, "gw": True}
     monkeypatch.setattr(hr, "peer_alive", lambda cfg: state["peer"])
     monkeypatch.setattr(hr, "ping_ok", lambda ip: state["gw"])
@@ -80,20 +83,23 @@ def env(tmp_path, monkeypatch):
     def mk(me):
         cfg = {"me": me, "lease_dir": str(lease_dir), "run_dir": str(tmp_path / ("run-" + me)),
                "hooks_dir": str(tmp_path / "hooks"), "peer_ips": ["x"]}
-        return hr.Daemon(cfg, clock=Clock())
+        return hr.Daemon(cfg, clock=Clock(), nas_clock=lambda: NAS["t"])
     return mk, state, lease_dir
 
 
 def nas_age(lease_dir, seconds):
-    """Làm lease già đi theo giờ NAS (đặt mtime lùi lại)."""
-    p = lease_dir / "lease.json"
-    st = os.stat(p)
-    os.utime(p, (st.st_atime - seconds, st.st_mtime - seconds))
+    """Thời gian trôi trên NAS (lease không được gia hạn thì già đi)."""
+    NAS["t"] += seconds
+
+
+def put(lease_dir, data, nas_offset=0):
+    """Ghi lease như máy ghi đúng cách: đóng dấu giờ NAS (nas_offset ≠ 0 = máy ghi đóng dấu sai)."""
+    hr.Lease(str(lease_dir)).write(dict(data, renewed_nas=NAS["t"] + nas_offset))
 
 
 def test_daemon_failover_and_no_grab_back(env):
     mk, state, lease_dir = env
-    hr.Lease(str(lease_dir)).write({"holder": "178", "epoch": 1, "seq": 0})
+    put(lease_dir, {"holder": "178", "epoch": 1, "seq": 0})
     a, h = mk("178"), mk("home")
     a.step()
     assert a.role == "brain"
@@ -133,11 +139,11 @@ def test_daemon_hooks_run_on_change(env, tmp_path):
         f = hooks / r
         f.write_text("#!/bin/sh\necho \"$0 $1 $2\" >> %s\n" % out)
         f.chmod(0o755)
-    hr.Lease(str(lease_dir)).write({"holder": "178", "epoch": 1, "seq": 0})
+    put(lease_dir, {"holder": "178", "epoch": 1, "seq": 0})
     a = mk("178")
     a.step()
     a.step()                                     # không đổi vai -> không chạy hook lại
-    hr.Lease(str(lease_dir)).write({"holder": "home", "epoch": 2, "seq": 0})
+    put(lease_dir, {"holder": "home", "epoch": 2, "seq": 0})
     a.step()
     lines = out.read_text().split("\n")
     assert lines[0].endswith("brain  brain") or "brain" in lines[0]
@@ -147,7 +153,7 @@ def test_daemon_hooks_run_on_change(env, tmp_path):
 
 def test_observe_mode_writes_nothing(env):
     mk, state, lease_dir = env
-    hr.Lease(str(lease_dir)).write({"holder": "178", "epoch": 1, "seq": 0})
+    put(lease_dir, {"holder": "178", "epoch": 1, "seq": 0})
     a = mk("178")
     a.observe = True
     a.step()
@@ -210,7 +216,7 @@ def test_web_check_honours_maintenance(tmp_path):
 def test_auto_takeover_false_stays_secondary(env):
     """.178 trước GĐ C: home chết, lease cũ -> đủ điều kiện nhưng auto_takeover=false -> KHÔNG nhận quyền."""
     mk, state, lease_dir = env
-    hr.Lease(str(lease_dir)).write({"holder": "home", "epoch": 1, "seq": 0})
+    put(lease_dir, {"holder": "home", "epoch": 1, "seq": 0})
     a = mk("178")
     a.cfg["auto_takeover"] = False
     a.step()
@@ -224,3 +230,132 @@ def test_auto_takeover_false_stays_secondary(env):
     a.cfg["auto_takeover"] = True                                                     # bật (GĐ C) -> nhận
     a.step()
     assert a.role == "brain"
+
+
+# ---------- giờ NAS qua SMB + lệch giờ (thử thật 04/12/2026: mtime theo máy ghi, lệch +300 s)
+def test_lease_age_rules():
+    assert hr.lease_age({"renewed_nas": 100.0}, 130.0) == (30.0, None)
+    assert hr.lease_age({"renewed_nas": 103.0}, 100.0) == (0.0, None)          # lệch ≤ 5 s: chấp nhận (độ trễ đọc)
+    age, bad = hr.lease_age({"renewed_nas": 400.0}, 100.0)
+    assert age is None and "vượt giờ NAS 300" in bad
+    for l in ({}, {"renewed_nas": "x"}, {"renewed_nas": True}, {"renewed_at": 100.0}):
+        assert hr.lease_age(l, 100.0)[0] is None and hr.lease_age(l, 100.0)[1]
+
+
+def test_writer_clock_plus300_does_not_matter(env, monkeypatch):
+    """Home lệch đồng hồ +300 s vẫn đóng dấu GIỜ NAS -> .178 đo tuổi đúng: không nhận sớm, nhận đúng lúc khi home chết."""
+    mk, state, lease_dir = env
+    put(lease_dir, {"holder": "home", "epoch": 1, "seq": 0})
+    h, a = mk("home"), mk("178")
+    real = hr.time.time
+    monkeypatch.setattr(hr.time, "time", lambda: real() + 300)
+    h.step()
+    monkeypatch.setattr(hr.time, "time", real)
+    lease = json.loads((lease_dir / "lease.json").read_text())
+    assert lease["renewed_nas"] == NAS["t"] and lease["renewed_at"] - real() > 290
+    a.step()
+    assert a.role == "secondary" and a.anomaly is None
+    state["peer"] = False                                   # home chết
+    nas_age(lease_dir, S - 10)
+    a.clock.t += S + P
+    a.step()
+    assert a.role == "secondary"                            # chưa đủ S theo giờ NAS
+    nas_age(lease_dir, 11)
+    a.step()
+    assert a.role == "brain"
+
+
+def test_lease_stamped_300s_in_future_is_anomaly(env, caplog):
+    """Máy ghi đóng dấu theo đồng hồ +300 s của nó -> mốc vượt giờ NAS: cảnh báo, không tin, không nhận quyền."""
+    mk, state, lease_dir = env
+    put(lease_dir, {"holder": "home", "epoch": 1, "seq": 0}, nas_offset=300)
+    a = mk("178")
+    state["peer"] = False
+    a.step()
+    a.clock.t += 10 * S
+    nas_age(lease_dir, 200)                                 # vẫn còn vượt 100 s
+    a.step()
+    assert a.role == "secondary" and "vượt giờ NAS" in a.anomaly
+    assert json.loads((lease_dir / "lease.json").read_text())["holder"] == "home"      # không bị ghi
+    st = json.loads(open(os.path.join(a.cfg["run_dir"], "state.json")).read())
+    assert "vượt giờ NAS" in st["lease_anomaly"]
+    assert any("LEASE BẤT THƯỜNG" in r.message for r in caplog.records)
+
+
+def test_lease_stamped_300s_in_past_but_renewing_no_takeover(env):
+    """Máy giữ quyền đóng dấu lùi 300 s nhưng VẪN gia hạn (seq đổi) -> lớp monotonic chặn nhận quyền nhầm."""
+    mk, state, lease_dir = env
+    a = mk("178")
+    state["peer"] = False
+    for seq in range(12):
+        put(lease_dir, {"holder": "home", "epoch": 1, "seq": seq}, nas_offset=-300)
+        a.clock.t += 30
+        nas_age(lease_dir, 30)
+        a.step()
+        assert a.role == "secondary", seq
+
+
+def test_lease_without_nas_stamp_never_stale(env):
+    """Lease kiểu cũ (không renewed_nas) -> bất thường, không nhận quyền dù máy kia chết lâu."""
+    mk, state, lease_dir = env
+    hr.Lease(str(lease_dir)).write({"holder": "home", "epoch": 1, "seq": 0})
+    a = mk("178")
+    state["peer"] = False
+    a.step()
+    a.clock.t += 10 * S
+    nas_age(lease_dir, 10 * S)
+    a.step()
+    assert a.role == "secondary" and "renewed_nas" in a.anomaly
+
+
+def test_own_clock_plus300_only_warns(env, monkeypatch, caplog):
+    """.178 tự lệch +300 s: quyết định không đổi (gia hạn lease bình thường), chỉ cảnh báo lệch giờ."""
+    mk, state, lease_dir = env
+    put(lease_dir, {"holder": "178", "epoch": 1, "seq": 0})
+    a = mk("178")
+    real = hr.time.time
+    NAS["t"] = real()
+    monkeypatch.setattr(hr.time, "time", lambda: real() + 300)
+    a.step()
+    assert a.role == "brain"
+    lease = json.loads((lease_dir / "lease.json").read_text())
+    assert lease["seq"] == 1 and abs(lease["renewed_nas"] - NAS["t"]) < 1
+    assert any("lệch NAS +300" in r.message for r in caplog.records)
+
+
+def test_nas_clock_unreadable_means_nas_down(env):
+    mk, state, lease_dir = env
+    put(lease_dir, {"holder": "home", "epoch": 1, "seq": 0})
+    a = mk("178")
+
+    def boom():
+        raise OSError("SMB không trả lời")
+    a.nas_clock = boom
+    state["peer"] = False
+    a.clock.t += 10 * S
+    a.step()
+    assert a.role == "secondary"
+
+
+def test_smb_time_parses_negotiate_response(monkeypatch):
+    """smb_time: đọc SystemTime trong gói SMB2 NEGOTIATE trả về (máy chủ giả)."""
+    import socket, struct, threading
+    import smb_time
+    srv = socket.socket()
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(1)
+    port = srv.getsockname()[1]
+    want = 1796398149.5
+
+    def serve():
+        c, _ = srv.accept()
+        n = struct.unpack(">I", c.recv(4))[0]
+        c.recv(n)
+        body = bytearray(65)
+        struct.pack_into("<Q", body, 40, int((want + smb_time.EPOCH_DIFF) * 1e7))
+        pkt = b"\xfeSMB" + bytes(60) + bytes(body)
+        c.sendall(struct.pack(">I", len(pkt)) + pkt)
+        c.close()
+    threading.Thread(target=serve, daemon=True).start()
+    assert abs(smb_time.smb_server_time("127.0.0.1", port) - want) < 1e-3
+    srv.close()
