@@ -237,6 +237,8 @@ def verify(t, deep=True):
             continue
         if src in paused:
             return {"ok": False, "wait": True, "why": f"{src} đang hết quota – hoãn"}
+        if not cloud.mounted(src):
+            return {"ok": False, "wait": True, "why": f"{src} chưa mount trên máy này – hoãn"}
         try:
             p = cloud.probe(src, rel)
         except OSError as e:

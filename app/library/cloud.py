@@ -64,6 +64,21 @@ def mount_root():
     return config.settings.cloud_root
 
 
+def mounted(source=None):
+    """Nguồn cloud có đang mount (thư mục nguồn có nội dung) không. source=None: có ít nhất một nguồn.
+    Máy làm đầu não mà không có rclone (vd .178 – GĐ C) -> False: KHÔNG tìm nguồn, KHÔNG kiểm bản cloud,
+    KHÔNG chặn file/tạm dừng nguồn (đọc lỗi do chưa mount không phải do Google) – chỉ mục cũ giữ nguyên."""
+    root = mount_root()
+
+    def ok(src):
+        p = os.path.join(root, src)
+        try:
+            return os.path.isdir(p) and bool(os.listdir(p))
+        except OSError:
+            return False
+    return ok(source) if source else any(ok(s) for s in SOURCES)
+
+
 # ---------- tên ----------
 def norm(s):
     s = security.fold(s or "").replace("&", " and ")
@@ -444,7 +459,11 @@ def resolve(kind, tmdb_id, max_probe=8, vi=True):
                 c["vi"] = vi_check(kind, tmdb_id, c["source"], c["rel"])
             except OSError as e:
                 c["vi"] = {"ok": False, "unreadable": True, "how": f"không đọc được: {e}"}
-            if c["vi"].get("unreadable") and not c.get("blocked"):
+            # chưa mount trên MÁY NÀY (vd .178 đầu não không có rclone) -> không phải lỗi nguồn: không chặn/tạm dừng.
+            # (lỗi do runner ở máy CÓ mount báo về vẫn đi qua classify_unreadable như cũ)
+            if c["vi"].get("unreadable") and not c.get("blocked") and not mounted(c["source"]):
+                c["vi"]["how"] = "chưa kiểm tra – nguồn chưa mount trên máy này"
+            elif c["vi"].get("unreadable") and not c.get("blocked"):
                 what, _ = classify_unreadable(c["source"], c["rel"], "không đọc được file")
                 c["blocked"] = "nguồn hết quota Google" if what == "source" else "không đọc được file (chỉ cho xem/không cho tải?)"
                 if what == "source":
@@ -1327,5 +1346,5 @@ def maybe_refresh():
     due = time.time() - (st.get("updated") or 0) > INDEX_REFRESH_SEC and time.time() - (st.get("tried") or 0) > 900
     if due and not _index_lock.locked():
         threading.Thread(target=index_refresh, daemon=True, name="cloud-index").start()
-    elif not _resolve_lock.locked():
+    elif not _resolve_lock.locked() and mounted():  # chưa mount nguồn nào: yêu cầu chờ, không ghi "không đọc được"
         threading.Thread(target=resolve_pending, daemon=True, name="cloud-resolve").start()

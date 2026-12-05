@@ -804,6 +804,8 @@ async def request_resolve(request):
     kind, tid = d.get("kind"), int(d.get("tmdb_id") or 0)
     if kind not in ("movie", "tv") or not tid:
         raise ApiError(400, "Thiếu mã TMDB")
+    if not cloud.mounted():
+        raise ApiError(503, "Máy đầu não hiện tại chưa mount nguồn cloud – chưa tìm nguồn được (kết quả cũ giữ nguyên)")
     try:
         cands, _ = await run_in_threadpool(cloud.resolve, kind, tid)
     except tmdb.TmdbError as e:

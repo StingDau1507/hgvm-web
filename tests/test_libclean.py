@@ -68,6 +68,7 @@ def lib(admin, monkeypatch):
         return w
 
     monkeypatch.setattr(libclean, "disk", lambda rk: Fake.disks.get(rk))
+    monkeypatch.setattr(cloud, "mounted", lambda source=None: True)  # cloud giả (probe giả) = đang mount
     monkeypatch.setattr(libclean, "pool", sized(real_pool))
     monkeypatch.setattr(libclean, "move_pool", sized(real_move))
     real_wait = libclean.ltta_waiting
