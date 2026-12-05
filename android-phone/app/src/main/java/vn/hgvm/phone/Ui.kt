@@ -210,15 +210,3 @@ fun Dot(modifier: Modifier = Modifier) = Box(modifier.size(8.dp).clip(CircleShap
 fun VSpace(h: Int) = Spacer(Modifier.height(h.dp))
 
 
-/** Biểu tượng YouTube (nút phát trắng trên nền đỏ bo góc) – vẽ tay, không cần ảnh. */
-@Composable
-fun YtLogo(height: androidx.compose.ui.unit.Dp = 14.dp) {
-    androidx.compose.foundation.Canvas(Modifier.size(width = height * 1.42f, height = height)) {
-        drawRoundRect(Color(0xFFFF0033), cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height * 0.28f))
-        val p = androidx.compose.ui.graphics.Path().apply {
-            moveTo(size.width * 0.40f, size.height * 0.28f); lineTo(size.width * 0.40f, size.height * 0.72f)
-            lineTo(size.width * 0.66f, size.height * 0.50f); close()
-        }
-        drawPath(p, Color.White)
-    }
-}

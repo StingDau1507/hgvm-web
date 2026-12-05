@@ -122,7 +122,8 @@ def test_sections_table():
     s = _src("Sections.kt")
     body = _fn(s, "enum class Section(")
     entries = re.findall(r'(\w+)\("(\w+)", "([^"]+)"\)', body)
-    assert entries[:2] == [("Phim", "phim", "Phim"), ("YouTube", "youtube", "YouTube")]
+    # Y0: tên nội bộ giữ YouTube, nhãn giao diện "Video" (không dùng tên thương hiệu)
+    assert entries[:2] == [("Phim", "phim", "Phim"), ("YouTube", "youtube", "Video")]
     m = _src("MainActivity.kt")
     root = _fn(m, "fun Section.root()")
     assert "Section.Phim -> Screen.Home" in root and "Section.YouTube -> Screen.YouTube" in root
@@ -167,7 +168,7 @@ def test_switch_buttons_on_top():
     assert "if (back == null) SectionSwitch(Section.YouTube)" in y
     shell = _fn(m, "fun SectionShell(section: Section)")
     assert "BackHandler(stack.size == 1 && tab != root) { stack.clear(); stack.add(root) }" in shell
-    assert 'Section.YouTube -> listOf(Triple(Screen.YouTube, "YouTube", Icons.Filled.PlayArrow), Triple(Screen.Me, "Tôi"' in shell
+    assert 'Section.YouTube -> listOf(Triple(Screen.YouTube, "Video", Icons.Filled.PlayArrow), Triple(Screen.Me, "Tôi"' in shell
     assert shell.count('Triple(Screen.Me, "Tôi"') == 2                # "Tôi" ở cả hai mục
 
 
@@ -219,8 +220,12 @@ def test_youtube_section_only_youtube_source():
     body = _fn(y, "fun YouTubeScreen(")
     # mục YouTube chỉ gọi API YouTube (yt=1 / /api/yt/…) hoặc danh mục phim bộ gom từ YouTube – không gọi /api/home, /api/titles chung
     for call in re.findall(r'App\.api\.get\("([^"]+)', body):
+        if call == "/api/home":
+            continue   # chỉ cho hàng Xem tiếp – kiểm riêng ở test_video_continue_row_only_videos
         assert call.startswith(("/api/yt/", "/api/search?yt=1", "/api/titles?category=phim-bo-online")), call
-    assert "/api/home" not in body
+    # /api/home chỉ được gọi đúng 1 lần và kết quả BẮT BUỘC qua continueVideos (lọc isYt)
+    assert body.count('App.api.get("/api/home")') <= 1
+    assert re.search(r'continueVideos\(rows\(App\.api\.get\("/api/home"\)\)\)', body) or "/api/home" not in body
 
 
 def test_paged_grid_keeps_loading_when_page_filtered():
@@ -250,3 +255,45 @@ def test_phim_rows_semantics():
             ("cat-phim-bo-online", "/browse?category=phim-bo-online", [("t_ser2", None, True)]),
             ("new-movies", "/browse?kind=movie", [("m_a", None, False)])]
     assert _phim_rows(rows) == [("continue", None, [("m_phim", None, False)]), ("new-movies", "/browse?kind=movie", [("m_a", None, False)])]
+
+
+# ---------- 0.9.21 bổ sung: hàng "Xem tiếp" trong mục Video + Y0 (không tên/logo thương hiệu) ----------
+def test_video_continue_row_only_videos():
+    y = _src("YouTube.kt")
+    f = y[y.index("fun continueVideos("):]
+    f = f[:f.index("\n")]
+    # đúng hàng "continue" của /api/home, chỉ thẻ video (isYt)
+    assert 'it.key == "continue"' in f and "filter { it.isYt }" in f
+    body = _fn(y, "fun YouTubeScreen(")
+    assert 'YtCardRow("Xem tiếp", cont, null)' in body
+    # chỉ hiện ở chip "Tất cả"; làm mới khi quay lại màn hình (từ trình phát)
+    assert 'if (cat == "" && cont.isNotEmpty())' in body
+    assert "Lifecycle.Event.ON_RESUME) contGen++" in body and "LaunchedEffect(contGen)" in body
+
+
+def _continue_videos(rows):
+    """Mô phỏng continueVideos (Kotlin). rows = [(key, link, [(id, yt, wide)])] như _phim_rows."""
+    r = next((r for r in rows if r[0] == "continue"), None)
+    return [c for c in (r[2] if r else []) if c[1] or c[2]]
+
+
+def test_continue_videos_semantics():
+    film, vid, fb, ser = ("1", None, False), ("2", "abc", False), ("3", "fb-1", False), ("4", None, True)
+    rows = [("youtube", "/youtube", [vid]), ("continue", None, [film, vid, fb, ser])]
+    assert _continue_videos(rows) == [vid, fb, ser]
+    assert _continue_videos([("trending", None, [vid])]) == []
+    # mục Phim lọc đúng phần bù -> mỗi thẻ đang xem dở hiện ở ĐÚNG một mục
+    shown = [c[0] for r in _phim_rows(rows) for c in r[2]] + [c[0] for c in _continue_videos(rows)]
+    assert sorted(shown) == ["1", "2", "3", "4"]
+
+
+def test_no_brand_in_ui():
+    # Y0: không còn biểu tượng vẽ giống logo, không chữ "YouTube" trong chuỗi giao diện (chú thích/tên nội bộ thì được)
+    for f in PH.glob("*.kt"):
+        t = f.read_text(encoding="utf-8")
+        assert "YtLogo" not in t, f.name
+        for lit in re.findall(r'"((?:[^"\\]|\\.)*)"', _code(t)):
+            if "youtube.com" in lit or "youtu.be" in lit or lit.startswith(("/", "http")):
+                continue   # đường dẫn / link, không phải chữ hiển thị
+            assert "YouTube" not in lit, (f.name, lit)
+    assert 'Triple(Screen.YouTube, "Video"' in _src("MainActivity.kt")

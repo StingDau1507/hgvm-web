@@ -322,7 +322,7 @@ fun SectionShell(section: Section) {
                 Section.Phim -> listOf(Triple(Screen.Home, "Trang chủ", Icons.Filled.Home), Triple(Screen.Search, "Tìm kiếm", Icons.Filled.Search),
                     Triple(Screen.MyList, "Danh sách", Icons.Filled.Favorite), Triple(Screen.Requests, "Yêu cầu", Icons.Filled.Star),
                     Triple(Screen.Me, "Tôi", Icons.Filled.AccountCircle))
-                Section.YouTube -> listOf(Triple(Screen.YouTube, "YouTube", Icons.Filled.PlayArrow), Triple(Screen.Me, "Tôi", Icons.Filled.AccountCircle))
+                Section.YouTube -> listOf(Triple(Screen.YouTube, "Video", Icons.Filled.PlayArrow), Triple(Screen.Me, "Tôi", Icons.Filled.AccountCircle))
             }
             tabs.forEach { (s, l, ic) ->
                 NavigationBarItem(selected = tab == s, onClick = { stack.clear(); stack.add(s) },

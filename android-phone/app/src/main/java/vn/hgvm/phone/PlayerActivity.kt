@@ -389,7 +389,7 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun open(ep: String?, start: Double?) {
         episodeId = ep
-        say(if (ytId != null) "Đang lấy video từ YouTube…" else "Đang mở phim…", 0)
+        say(if (ytId != null) "Đang lấy video…" else "Đang mở phim…", 0)
         lifecycleScope.launch {
             try {
                 val yt = ytId

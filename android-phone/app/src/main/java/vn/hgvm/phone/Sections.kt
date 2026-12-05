@@ -30,7 +30,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
  */
 enum class Section(val key: String, val label: String) {
     Phim("phim", "Phim"),
-    YouTube("youtube", "YouTube");
+    YouTube("youtube", "Video");   // tên nội bộ giữ YouTube; giao diện ghi Video (Y0: không dùng tên/logo thương hiệu)
 
     companion object {
         fun of(key: String?): Section? = entries.firstOrNull { it.key == key }
@@ -78,10 +78,8 @@ fun SectionChooser() {
 @Composable
 fun SectionLabel(s: Section, size: Int = 14) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        if (s == Section.YouTube) YtLogo((size - 1).dp)
         Text(s.label, color = Color.White, fontSize = size.sp, maxLines = 1, softWrap = false,
-            fontWeight = if (size > 16) FontWeight.Bold else FontWeight.Normal,
-            modifier = Modifier.padding(start = if (s == Section.YouTube) 4.dp else 0.dp))
+            fontWeight = if (size > 16) FontWeight.Bold else FontWeight.Normal)
     }
 }
 

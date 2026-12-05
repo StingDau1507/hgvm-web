@@ -356,6 +356,19 @@ fun YouTubeScreen(back: (() -> Unit)?, go: (Screen) -> Unit, p: YtPlay) {   // b
     val scope = rememberCoroutineScope()
     val kb = LocalSoftwareKeyboardController.current
     LaunchedEffect(reload) { try { mine = App.api.get("/api/yt/requests").optJSONArray("items").objs() } catch (_: Exception) {} }
+    // "Xem tiếp" của mục Video (0.9.21): thẻ video trong hàng Xem tiếp của /api/home (mục Phim đã lọc bỏ chúng);
+    // làm mới mỗi lần quay lại màn hình (từ trình phát) để đúng tiến độ
+    var cont by remember { mutableStateOf<List<Card>>(emptyList()) }
+    var contGen by remember { mutableIntStateOf(0) }
+    val life = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(life) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, ev -> if (ev == androidx.lifecycle.Lifecycle.Event.ON_RESUME) contGen++ }
+        life.lifecycle.addObserver(obs); onDispose { life.lifecycle.removeObserver(obs) }
+    }
+    LaunchedEffect(contGen) {
+        try { cont = continueVideos(rows(App.api.get("/api/home"))) }
+        catch (e: CancellationException) { throw e } catch (_: Exception) {}
+    }
     LaunchedEffect(cat, reload) {
         try {
             if (cat == "phim-bo") {   // phim bộ gom từ video YouTube/Facebook: danh mục riêng, mở trang phim bộ
@@ -398,7 +411,7 @@ fun YouTubeScreen(back: (() -> Unit)?, go: (Screen) -> Unit, p: YtPlay) {   // b
                 Icon(Icons.Filled.ArrowBack, "Quay lại", tint = Color.White)
             } else Spacer(Modifier.width(10.dp))
             if (searchOpen || q.isNotBlank()) {
-                OutlinedTextField(q, { q = it }, placeholder = { Text("Tìm YouTube, dán link YT/Facebook", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                OutlinedTextField(q, { q = it }, placeholder = { Text("Tìm video, hoặc dán đường link video", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     singleLine = true, shape = RoundedCornerShape(24.dp),
                     trailingIcon = { if (searching) Text("…", color = Muted, modifier = Modifier.padding(end = 12.dp))
                         else if (q.isNotEmpty()) IconButton(onClick = { q = "" }) { Icon(Icons.Filled.Close, "Xoá", tint = Muted) } },
@@ -406,8 +419,7 @@ fun YouTubeScreen(back: (() -> Unit)?, go: (Screen) -> Unit, p: YtPlay) {   // b
                     keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { kb?.hide() }),
                     modifier = Modifier.weight(1f).padding(end = 8.dp).height(50.dp))
             } else {
-                YtLogo(20.dp)
-                Text("YouTube", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color.White, letterSpacing = (-0.5).sp,
+                Text("Video", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color.White, letterSpacing = (-0.5).sp,
                     modifier = Modifier.padding(start = 6.dp).weight(1f))
                 if (back == null) SectionSwitch(Section.YouTube)   // đổi mục: về Phim
                 IconButton(onClick = { searchOpen = true }) { Icon(Icons.Filled.Search, "Tìm", tint = Color.White) }
@@ -434,9 +446,9 @@ fun YouTubeScreen(back: (() -> Unit)?, go: (Screen) -> Unit, p: YtPlay) {   // b
                         Text("☰ ${plv.optString("title")}", color = Color.White, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         Text("${plv.optString("channel")} · ${plv.optInt("count")} video · Mở danh sách / 💾 Lưu cả danh sách ›", color = Muted, fontSize = 12.sp)
                     }
-                } else if (res != null) item { Section("Trên YouTube", 10) }
+                } else if (res != null) item { Section("Tìm trên mạng", 10) }
                 res?.let { list ->
-                    if (list.isEmpty() && !searching) item { Text("Không tìm thấy trên YouTube.", color = Muted, modifier = Modifier.padding(14.dp)) }
+                    if (list.isEmpty() && !searching) item { Text("Không tìm thấy trên mạng.", color = Muted, modifier = Modifier.padding(14.dp)) }
                     videoList(list, "y", "Kết quả tìm \"${q.trim()}\"", asked, p, kind, cols, toChannel) { save(it) }
                 }
                 if (res == null) item { Text("Đang tìm…", color = Muted, modifier = Modifier.padding(14.dp)) }
@@ -463,6 +475,12 @@ fun YouTubeScreen(back: (() -> Unit)?, go: (Screen) -> Unit, p: YtPlay) {   // b
                     }
                 }
                 item { msg?.let { Text(it, color = Green, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) } }
+                if (cat == "" && cont.isNotEmpty()) item(key = "cont") {
+                    YtCardRow("Xem tiếp", cont, null) { c, i ->
+                        if (c.yt != null) { YtQueue.cards(cont, i, "Xem tiếp"); p.lib(c.id, c.name) }   // máy chủ phát tiếp đúng vị trí đã xem
+                        else go(Screen.Detail(c.id))                                                 // phim bộ gom từ video: mở trang tập
+                    }
+                }
                 val m0 = mine?.filter { it.optString("status") != "ready" }
                 val m = if (showAllReq) m0 else m0?.take(3)
                 if (!m.isNullOrEmpty()) {
@@ -490,7 +508,7 @@ fun YouTubeScreen(back: (() -> Unit)?, go: (Screen) -> Unit, p: YtPlay) {   // b
                 }
                 when {
                     a == null -> item { Loading(Modifier.fillMaxWidth().height(80.dp)) }
-                    a.isEmpty() -> item { Text(if (cat == "phim-bo") "Chưa có phim bộ nào (quản trị gom video thành phim bộ trên web)." else "Chưa có video nào được tải về. Chạm 🔍 để tìm trên YouTube.",
+                    a.isEmpty() -> item { Text(if (cat == "phim-bo") "Chưa có phim bộ nào (quản trị gom video thành phim bộ trên web)." else "Chưa có video nào được tải về. Chạm 🔍 để tìm trên mạng.",
                         color = Muted, modifier = Modifier.padding(14.dp)) }
                     cat == "phim-bo" -> ytFeed(a, cols, "ser", null) { _, c -> go(Screen.Detail(c.id)) }
                     else -> {
@@ -619,7 +637,7 @@ fun YtChannelScreen(name: String, back: () -> Unit, go: (Screen) -> Unit, p: YtP
             }
             when {
                 d == null && err != null -> item { ErrorBox(err!!) { err = null; reload++ } }
-                d == null -> item { Text("Đang lấy video và danh sách phát của kênh từ YouTube…", color = Muted, modifier = Modifier.padding(14.dp)) }
+                d == null -> item { Text("Đang lấy video và danh sách phát của kênh…", color = Muted, modifier = Modifier.padding(14.dp)) }
                 else -> {
                     if (pls.isNotEmpty()) {
                         item {
@@ -762,7 +780,7 @@ fun YtPlaylistScreen(id: String, title: String, channel: String, back: () -> Uni
             }
             when {
                 data == null && err != null -> item { ErrorBox(err!!) { err = null; reload++ } }
-                data == null -> item { Text("Đang lấy danh sách phát từ YouTube…", color = Muted, modifier = Modifier.padding(14.dp)) }
+                data == null -> item { Text("Đang lấy danh sách phát…", color = Muted, modifier = Modifier.padding(14.dp)) }
                 list.isEmpty() -> item { Text("Danh sách phát trống.", color = Muted, modifier = Modifier.padding(14.dp)) }
                 else -> videoList(list, "p", "Danh sách phát: $name", asked, p, kind, cols) { save(it) }
             }
@@ -770,7 +788,10 @@ fun YtPlaylistScreen(id: String, title: String, channel: String, back: () -> Uni
     }
 }
 
-/** Hàng YouTube trên trang chủ: thẻ 16:9. */
+/** Thẻ của hàng "Xem tiếp" trong mục Video: chỉ thẻ video (YouTube/Facebook, phim bộ gom từ video). */
+fun continueVideos(rows: List<Row>): List<Card> = rows.firstOrNull { it.key == "continue" }?.items.orEmpty().filter { it.isYt }
+
+/** Hàng thẻ video 16:9. */
 @Composable
 fun YtCardRow(title: String, items: List<Card>, onMore: (() -> Unit)?, play: (Card, Int) -> Unit) {
     Column(Modifier.padding(top = 14.dp)) {
