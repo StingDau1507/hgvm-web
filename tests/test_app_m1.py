@@ -181,3 +181,17 @@ def test_version_m1():
     assert "versionCode = 36" in g and 'versionName = "0.9.21"' in g
     tv = (ROOT / "android-tv/app/build.gradle.kts").read_text()
     assert "versionCode = 45" in tv and 'versionName = "1.8.4"' in tv   # M1 không đụng app TV
+
+
+# ---------- (4) HTTP không mã hoá: mọi địa chỉ HOMES + LOCAL phải được phép (lỗi thật 05/12: thiếu .244 -> app luôn rơi về .243) ----------
+def test_cleartext_allows_every_home():
+    import xml.etree.ElementTree as ET
+    root = ET.parse(ROOT / "android-phone/app/src/main/res/xml/network_security_config.xml").getroot()
+    assert root.find("base-config").get("cleartextTrafficPermitted") == "false"      # ngoài các địa chỉ này: cấm HTTP
+    allowed = {d.text.strip() for dc in root.findall("domain-config") if dc.get("cleartextTrafficPermitted") == "true"
+               for d in dc.findall("domain")}
+    hosts = {urlsplit(u).hostname for u in HOMES + [LOCAL]}
+    assert hosts <= allowed, hosts - allowed
+    assert allowed == hosts                                                         # không mở thêm địa chỉ nào khác
+    man = (ROOT / "android-phone/app/src/main/AndroidManifest.xml").read_text()
+    assert 'android:networkSecurityConfig="@xml/network_security_config"' in man and "usesCleartextTraffic" not in man
