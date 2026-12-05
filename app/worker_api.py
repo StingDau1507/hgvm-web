@@ -98,6 +98,9 @@ def revoke_worker(name):
     return db.x("UPDATE workers SET enabled=0 WHERE name=? AND enabled=1", (name,)).rowcount
 
 
+SEEN_EVERY = 30   # giây
+
+
 def worker_by_token(tok):
     if not tok:
         return None
@@ -226,7 +229,11 @@ def _worker(request: Request):
     w = worker_by_token(h[7:].strip() if h.lower().startswith("bearer ") else "")
     if not w:
         raise ApiError(401, "Token worker không hợp lệ")
-    db.x("UPDATE workers SET last_seen_at=?, last_ip=? WHERE id=?", (db.now(), ip_of(request), w["id"]))
+    # ghi "lần cuối thấy" tối đa 1 lần / SEEN_EVERY giây (hoặc khi đổi IP): lời gọi này chạy TRÊN vòng sự kiện, mỗi
+    # lệnh ghi phải chờ khoá DB khi luồng nền đang ghi -> trước đây mọi heartbeat/pull đều ghi (gói ổn định 05/12/2026)
+    now, ip = db.now(), ip_of(request)
+    if now - (w.get("last_seen_at") or 0) >= SEEN_EVERY or w.get("last_ip") != ip:
+        db.x("UPDATE workers SET last_seen_at=?, last_ip=? WHERE id=?", (now, ip, w["id"]))
     return w
 
 

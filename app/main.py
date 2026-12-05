@@ -13,7 +13,7 @@ from starlette.middleware import Middleware
 from starlette.responses import FileResponse, JSONResponse, Response
 from starlette.routing import Route
 
-from . import worker_api, worker_channels
+from . import loopwatch, worker_api, worker_channels
 from . import admin, aio_api, auth, backup, catalog, config, db, errors, explore, importer, notify, profiles, security, subfind, subnas, subtr, web, youtube, yt_play, yt_move, yt_series, yt_trash
 from .library import aio_fetch, charts, cleanup, cloud, discover, theatrical, thumbs, translate, viet, wishes
 from .library.scanner import ScanBusy, scanner
@@ -82,7 +82,8 @@ class SecurityHeaders:
 async def health(request):
     if not security.is_lan(web.ip_of(request)):  # ngoài mạng nhà: không lộ số phiên/trạng thái quét
         return JSONResponse({"ok": True})
-    d = {"ok": True, "sessions": len(manager.sessions), "scan": scanner.progress.get("running", False)}
+    # KHÔNG đụng DB/đĩa/mạng ở đây (keepalived chk_web gọi mỗi 3 s, hạn 3 s) – test_stability kiểm
+    d = {"ok": True, "sessions": len(manager.sessions), "scan": scanner.progress.get("running", False), **loopwatch.lag_ms()}
     if config.settings.standby:
         d["standby"] = True
     return JSONResponse(d)
@@ -189,6 +190,7 @@ async def scheduler():
 
 @contextlib.asynccontextmanager
 async def lifespan(app):
+    lw = loopwatch.start(asyncio.get_running_loop())   # canh vòng sự kiện đứng (log ngăn xếp) – gói ổn định
     os.makedirs(config.settings.cache_dir, exist_ok=True)
     db.migrate()
     # dọn phiên cũ còn sót từ lần chạy trước
@@ -226,6 +228,7 @@ async def lifespan(app):
     yield
     if sched:
         sched.cancel()
+    lw.set()
     manager.shutdown()
     subtr.stop()
     subfind.stop()

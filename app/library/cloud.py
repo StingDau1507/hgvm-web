@@ -156,6 +156,68 @@ def _walk(base, pattern):
     return cur
 
 
+INDEX_BATCH = 200          # dòng ghi mỗi giao dịch khi làm mới chỉ mục (giữ khoá ghi ngắn: vài chục ms)
+INDEX_PAUSE = 0.05         # nghỉ giữa các lô (s) – nhường khoá ghi + CPU cho web
+
+
+def _index_apply(src, rows, now, batch=None, pause=None):
+    """Đồng bộ cloud_items/cloud_names của MỘT nguồn với rows theo kiểu so khác biệt, mỗi lô một giao dịch ngắn.
+    Trước đây: một giao dịch DELETE cả nguồn + INSERT lại toàn bộ -> giữ khoá ghi hàng chục giây.
+    Giữa các lô người đọc luôn thấy dữ liệu hợp lệ (mỗi phim hoặc bản cũ hoặc bản mới; phim bị bỏ thì xoá sau cùng).
+    Trả (thêm, sửa, xoá)."""
+    batch = batch or INDEX_BATCH
+    pause = INDEX_PAUSE if pause is None else pause
+    old = {}
+    for r in db.q("SELECT id, rel, kind, year, tmdb_id, label FROM cloud_items WHERE source=?", (src,)):
+        old[r["rel"]] = r
+    names_old = {}   # so theo tập tên (parse_label lấy từ set -> thứ tự đổi theo tiến trình)
+    for r in db.q("""SELECT n.item_id, n.name FROM cloud_names n JOIN cloud_items i ON i.id=n.item_id
+                     WHERE i.source=?""", (src,)):
+        names_old.setdefault(r["item_id"], []).append(r["name"])
+    new_rel = set()
+    ops = []   # ("ins", row) | ("upd", id, row) | ("seen", id) | ("del", id)
+    for row in rows:
+        rel, kind, year, tid, label, names = row
+        if rel in new_rel:
+            continue   # trùng đường dẫn trong cùng nguồn: giữ bản đầu (UNIQUE(source, rel))
+        new_rel.add(rel)
+        o = old.get(rel)
+        if o is None:
+            ops.append(("ins", row))
+        elif (o["kind"], o["year"], o["tmdb_id"], o["label"]) != (kind, year, tid, label) or sorted(names_old.get(o["id"], [])) != sorted(names):
+            ops.append(("upd", o["id"], row))
+        else:
+            ops.append(("seen", o["id"]))
+    ops += [("del", o["id"]) for rel, o in old.items() if rel not in new_rel]
+    n_ins = n_upd = n_del = 0
+    for k in range(0, len(ops), batch):
+        with db.tx():
+            c = db.conn()
+            seen = [(now, op[1]) for op in ops[k:k + batch] if op[0] == "seen"]
+            if seen:
+                c.executemany("UPDATE cloud_items SET seen_at=? WHERE id=?", seen)
+            for op in ops[k:k + batch]:
+                if op[0] == "ins":
+                    rel, kind, year, tid, label, names = op[1]
+                    iid = c.execute("INSERT INTO cloud_items(source,rel,kind,year,tmdb_id,label,seen_at) VALUES(?,?,?,?,?,?,?)",
+                                    (src, rel, kind, year, tid, label, now)).lastrowid
+                    c.executemany("INSERT INTO cloud_names(item_id,name) VALUES(?,?)", [(iid, n) for n in names])
+                    n_ins += 1
+                elif op[0] == "upd":
+                    iid, (rel, kind, year, tid, label, names) = op[1], op[2]
+                    c.execute("UPDATE cloud_items SET kind=?, year=?, tmdb_id=?, label=?, seen_at=? WHERE id=?",
+                              (kind, year, tid, label, now, iid))
+                    c.execute("DELETE FROM cloud_names WHERE item_id=?", (iid,))
+                    c.executemany("INSERT INTO cloud_names(item_id,name) VALUES(?,?)", [(iid, n) for n in names])
+                    n_upd += 1
+                elif op[0] == "del":
+                    c.execute("DELETE FROM cloud_items WHERE id=?", (op[1],))   # cloud_names xoá theo ON DELETE CASCADE
+                    n_del += 1
+        if pause:
+            time.sleep(pause)
+    return n_ins, n_upd, n_del
+
+
 def index_refresh():
     if not _index_lock.acquire(blocking=False):
         return
@@ -174,18 +236,14 @@ def index_refresh():
                         names, year, tid, is_tv = parse_label(label)
                         kind = kind_hint(parents, kdef) or ("tv" if is_tv else None)
                         rows.append((rel, kind, year, tid, label, names))
+                        if len(rows) % 500 == 0:
+                            time.sleep(INDEX_PAUSE)   # làm chậm có chủ đích: không giữ CPU/GIL liên tục
             except OSError as ex:
                 errors.append(f"{src}: {ex}")
                 continue  # giữ chỉ mục cũ của nguồn này
-            now = db.now()
-            with db.tx():
-                db.x("DELETE FROM cloud_items WHERE source=?", (src,))
-                for rel, kind, year, tid, label, names in rows:
-                    iid = db.x("INSERT INTO cloud_items(source,rel,kind,year,tmdb_id,label,seen_at) VALUES(?,?,?,?,?,?,?)",
-                               (src, rel, kind, year, tid, label, now)).lastrowid
-                    db.conn().executemany("INSERT INTO cloud_names(item_id,name) VALUES(?,?)", [(iid, n) for n in names])
+            ins, upd, dele = _index_apply(src, rows, db.now())
             total += len(rows)
-            log.info("cloud %s: %d phim", src, len(rows))
+            log.info("cloud %s: %d phim (thêm %d, sửa %d, bỏ %d)", src, len(rows), ins, upd, dele)
         prev = db.get_setting("cloud_sources") or {}
         ok_any = len(errors) < len(SOURCES)
         db.set_setting("cloud_sources", {"updated": db.now() if ok_any else prev.get("updated"), "tried": db.now(),

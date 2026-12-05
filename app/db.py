@@ -387,6 +387,11 @@ SCHEMA = [
     -- kết quả nghe thử/OCR (tools/videtect): 'tm' | 'sub' | 'none' – 'none' = xác nhận không có tiếng Việt (dịch phụ đề máy)
     ALTER TABLE files ADD COLUMN vi_probe TEXT;
     """,
+    """
+    -- gói ổn định 05/12/2026: ON DELETE CASCADE từ cloud_items quét cả cloud_names khi thiếu chỉ mục này
+    -- (xoá 2.331 dòng TV1K giữ khoá ghi 13,5 s; LTTA_Meback ~60 s -> "database is locked", web đứng)
+    CREATE INDEX IF NOT EXISTS cloud_names_item ON cloud_names(item_id);
+    """,
 ]
 
 DEFAULT_CATEGORIES = [
@@ -474,6 +479,16 @@ class tx:
     def __exit__(self, et, ev, tb):
         conn().execute("COMMIT" if et is None else "ROLLBACK")
         return False
+
+
+def prefix_hi(pre):
+    """Cận trên (không gồm) của mọi chuỗi bắt đầu bằng pre: dùng "col >= pre AND col < prefix_hi(pre)" thay cho
+    "substr(col,1,len(pre)) = pre" -> SQLite dùng được chỉ mục (UNIQUE(root_key, rel_path)). So sánh BINARY (mặc định)
+    = thứ tự byte UTF-8 = thứ tự mã ký tự, nên tương đương chính xác. (gói ổn định 05/12/2026: substr quét ~90 nghìn
+    dòng files mỗi thư mục phim -> một lượt quét nhanh 9–10 phút CPU)"""
+    if not pre:
+        raise ValueError("tiền tố rỗng")
+    return pre[:-1] + chr(ord(pre[-1]) + 1)
 
 
 def now():

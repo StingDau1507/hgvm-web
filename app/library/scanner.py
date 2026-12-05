@@ -298,18 +298,19 @@ class Scanner:
         self.progress["done"] += 1
         self.progress["current"] = rel_dir
         pre = rel_dir + os.sep
-        existing = db.q1("SELECT id FROM files WHERE root_key=? AND substr(rel_path,1,?)=? LIMIT 1", (root_key, len(pre), pre))
+        hi = db.prefix_hi(pre)   # truy vấn khoảng dùng chỉ mục (substr quét cả bảng files: ~11 ms x mỗi thư mục)
+        existing = db.q1("SELECT id FROM files WHERE root_key=? AND rel_path>=? AND rel_path<? LIMIT 1", (root_key, pre, hi))
         if not full and dir_state.get(key) == mtime and existing:
             # thư mục không đổi: coi như mọi file vẫn còn
-            for r in db.q("SELECT id FROM files WHERE root_key=? AND substr(rel_path,1,?)=?", (root_key, len(pre), pre)):
+            for r in db.q("SELECT id FROM files WHERE root_key=? AND rel_path>=? AND rel_path<?", (root_key, pre, hi)):
                 self.seen_files.add(r["id"])
             return
         vids, subs, other = self._list_title_dir(path)
         if not vids:
             if existing:  # trước có video, nay đã xoá hết -> đánh dấu mất (còn thời gian ân hạn trước khi xoá khỏi DB)
                 now = db.now()
-                for r in db.q("SELECT id FROM files WHERE root_key=? AND substr(rel_path,1,?)=? AND status='active'",
-                              (root_key, len(pre), pre)):
+                for r in db.q("SELECT id FROM files WHERE root_key=? AND rel_path>=? AND rel_path<? AND status='active'",
+                              (root_key, pre, hi)):
                     db.x("UPDATE files SET status='missing', missing_since=? WHERE id=?", (now, r["id"]))
                     self.progress["stats"]["files_missing"] += 1
                 db.x("""UPDATE titles SET status='missing', missing_since=? WHERE status IN ('active','review','hidden') AND
@@ -513,8 +514,8 @@ class Scanner:
         # file của phim này nằm trong thư mục nhưng không còn trên đĩa
         if not single:
             pre = os.path.relpath(title_path, root_abs) + os.sep
-            for r in db.q("SELECT id, rel_path FROM files WHERE root_key=? AND substr(rel_path,1,?)=? AND status='active'",
-                          (root_key, len(pre), pre)):
+            for r in db.q("SELECT id, rel_path FROM files WHERE root_key=? AND rel_path>=? AND rel_path<? AND status='active'",
+                          (root_key, pre, db.prefix_hi(pre))):
                 if r["rel_path"] not in listed:
                     db.x("UPDATE files SET status='missing', missing_since=? WHERE id=?", (now, r["id"]))
                     self.progress["stats"]["files_missing"] += 1
