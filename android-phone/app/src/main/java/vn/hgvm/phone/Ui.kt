@@ -156,10 +156,11 @@ fun CardRow(title: String, items: List<Card>, onMore: (() -> Unit)? = null, open
 
 /** Lưới poster có phân trang (path có sẵn query hoặc không). */
 @Composable
-fun PagedGrid(path: String, open: (Card) -> Unit, header: (@Composable () -> Unit)? = null) {
+fun PagedGrid(path: String, open: (Card) -> Unit, keep: (Card) -> Boolean = { true }, header: (@Composable () -> Unit)? = null) {
     val items = remember(path) { mutableStateListOf<Card>() }
     var page by remember(path) { mutableIntStateOf(0) }
     var total by remember(path) { mutableIntStateOf(Int.MAX_VALUE) }
+    var seen by remember(path) { mutableIntStateOf(0) }   // số thẻ máy chủ đã trả (trước khi lọc keep) – so với "total" của máy chủ
     var loading by remember(path) { mutableStateOf(false) }
     var err by remember(path) { mutableStateOf<String?>(null) }
     val gen by App.I.routeGen.collectAsState()
@@ -169,10 +170,17 @@ fun PagedGrid(path: String, open: (Card) -> Unit, header: (@Composable () -> Uni
         loading = true
         try {
             val sep = if ('?' in path) "&" else "?"
-            val j = App.api.get("$path${sep}page=${page + 1}&size=48")
-            val new = cards(j.optJSONArray("items")).filter { n -> items.none { it.id == n.id } }
-            items.addAll(new); page++
-            total = if (new.isEmpty()) items.size else j.optInt("total", items.size)
+            val before = items.size
+            var tries = 0
+            // keep lọc bớt (mục Phim bỏ thẻ YouTube): trang toàn thẻ bị lọc thì tải tiếp ngay (tối đa 5 trang/lần), không đứng im
+            do {
+                val j = App.api.get("$path${sep}page=${page + 1}&size=48")
+                val raw = cards(j.optJSONArray("items"))
+                page++; seen += raw.size
+                items.addAll(raw.filter { n -> keep(n) && items.none { it.id == n.id } })
+                val end = raw.isEmpty() || seen >= j.optInt("total", Int.MAX_VALUE)
+                if (end) total = items.size                    // hết dữ liệu -> dừng tải thêm
+            } while (total == Int.MAX_VALUE && items.size == before && ++tries < 5)
             err = null
         } catch (e: Exception) { err = e.message }
         loading = false

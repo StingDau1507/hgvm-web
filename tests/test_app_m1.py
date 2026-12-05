@@ -195,3 +195,58 @@ def test_cleartext_allows_every_home():
     assert allowed == hosts                                                         # không mở thêm địa chỉ nào khác
     man = (ROOT / "android-phone/app/src/main/AndroidManifest.xml").read_text()
     assert 'android:networkSecurityConfig="@xml/network_security_config"' in man and "usesCleartextTraffic" not in man
+
+
+# ---------- (5) chọn Phim thì chỉ hiện phim, chọn YouTube thì chỉ hiện YouTube (yêu cầu 05/12) ----------
+def test_phim_section_filters_youtube_source():
+    m = (PH / "Models.kt").read_text(encoding="utf-8")
+    assert "val Card.isYt: Boolean get() = yt != null || wide" in m
+    assert "fun List<Card>.phimOnly(): List<Card> = filterNot { it.isYt }" in m
+    assert 'filter { it.key != "youtube" && it.link != "/youtube" }' in m
+    assert ".map { it.copy(items = it.items.phimOnly()) }.filter { it.items.isNotEmpty() }" in m
+    a = _src("MainActivity.kt")
+    assert 'val r = rows(j).phimOnlyRows(); val h = cards(j.optJSONArray("hero")).phimOnly()' in a     # trang chủ + hero + Xem tiếp
+    assert '(cards(j.optJSONArray("items")) + cards(j.optJSONArray("external"))).phimOnly()' in a      # Tìm kiếm
+    assert 'PagedGrid("/api/titles?sort=added", open, keep = { !it.isYt })' in a
+    shell = _fn(a, "fun SectionShell(section: Section)")
+    assert "val keep: (Card) -> Boolean = if (section == Section.Phim) ({ !it.isYt }) else ({ true })" in shell
+    assert 'PagedGrid("/api/watchlist", ::open, keep = keep)' in shell and "PagedGrid(top.path, ::open, keep = keep)" in shell
+    assert a.count("PagedGrid(") == 3                     # không còn lưới nào trong mục Phim mà quên lọc
+
+
+def test_youtube_section_only_youtube_source():
+    y = _src("YouTube.kt")
+    body = _fn(y, "fun YouTubeScreen(")
+    # mục YouTube chỉ gọi API YouTube (yt=1 / /api/yt/…) hoặc danh mục phim bộ gom từ YouTube – không gọi /api/home, /api/titles chung
+    for call in re.findall(r'App\.api\.get\("([^"]+)', body):
+        assert call.startswith(("/api/yt/", "/api/search?yt=1", "/api/titles?category=phim-bo-online")), call
+    assert "/api/home" not in body
+
+
+def test_paged_grid_keeps_loading_when_page_filtered():
+    u = _src("Ui.kt")
+    g = _fn(u, "fun PagedGrid(")
+    assert "keep: (Card) -> Boolean = { true }" in g
+    assert "items.addAll(raw.filter { n -> keep(n) && items.none { it.id == n.id } })" in g
+    assert "while (total == Int.MAX_VALUE && items.size == before && ++tries < 5)" in g
+    assert "if (end) total = items.size" in g
+
+
+def _phim_rows(rows):
+    """Mô phỏng phimOnlyRows. rows = [(key, link, [(id, yt, wide)])]"""
+    out = []
+    for key, link, items in rows:
+        if key == "youtube" or link == "/youtube":
+            continue
+        keep = [c for c in items if not (c[1] or c[2])]
+        if keep:
+            out.append((key, link, keep))
+    return out
+
+
+def test_phim_rows_semantics():
+    rows = [("continue", None, [("m_phim", None, False), ("m_karaoke", "abc", False), ("t_ser", None, True)]),
+            ("youtube", "/youtube", [("m_v", "x", False)]),
+            ("cat-phim-bo-online", "/browse?category=phim-bo-online", [("t_ser2", None, True)]),
+            ("new-movies", "/browse?kind=movie", [("m_a", None, False)])]
+    assert _phim_rows(rows) == [("continue", None, [("m_phim", None, False)]), ("new-movies", "/browse?kind=movie", [("m_a", None, False)])]

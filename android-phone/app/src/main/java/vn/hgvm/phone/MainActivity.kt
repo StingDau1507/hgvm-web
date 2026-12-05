@@ -301,6 +301,8 @@ fun MainShell() {
 @Composable
 fun SectionShell(section: Section) {
     val root = section.root()
+    // lưới phân trang trong mục Phim chỉ giữ phim (Danh sách, Xem tất cả); mục YouTube giữ nguyên
+    val keep: (Card) -> Boolean = if (section == Section.Phim) ({ !it.isYt }) else ({ true })
     val stack = remember { mutableStateListOf<Screen>(root) }
     val top = stack.last()
     val tab = stack.first()
@@ -336,13 +338,13 @@ fun SectionShell(section: Section) {
                 when (top) {
                     Screen.Home -> HomeScreen(::open, { go(it) }, { go(Screen.Notifications) }) { c, ep, pos -> ctx.play(c.id, ep, pos, c.name) }
                     Screen.Search -> SearchScreen(::open)
-                    Screen.MyList -> Column(Modifier.statusBarsPadding()) { TitleBar("Danh sách của tôi"); PagedGrid("/api/watchlist", ::open) }
+                    Screen.MyList -> Column(Modifier.statusBarsPadding()) { TitleBar("Danh sách của tôi"); PagedGrid("/api/watchlist", ::open, keep = keep) }
                     Screen.Requests -> RequestsScreen(::open) { go(it) }
                     Screen.Me -> MeScreen { go(it) }
                     is Screen.Detail -> if (top.id.startsWith("x-")) ExternalDetail(top.id, ::open) { stack.removeAt(stack.lastIndex) }
                         else DetailScreen(top.id, ::open, { stack.removeAt(stack.lastIndex) }) { ep, pos, label -> ctx.play(top.id, ep, pos, label) }
                     is Screen.Browse -> Column(Modifier.statusBarsPadding()) {
-                        TitleBar(top.title, back = { stack.removeAt(stack.lastIndex) }); PagedGrid(top.path, ::open)
+                        TitleBar(top.title, back = { stack.removeAt(stack.lastIndex) }); PagedGrid(top.path, ::open, keep = keep)
                     }
                     Screen.Notifications -> NotificationsScreen({ stack.removeAt(stack.lastIndex) }) { go(Screen.Detail(it)) }
                     Screen.Profiles -> ProfilePicker(canCancel = true) { stack.clear(); stack.add(root) }
@@ -386,7 +388,7 @@ fun HomeScreen(open: (Card) -> Unit, go: (Screen) -> Unit, bell: () -> Unit, pla
     LaunchedEffect(reload, gen) {
         try {
             val j = App.api.get("/api/home")
-            val r = rows(j); val h = cards(j.optJSONArray("hero"))
+            val r = rows(j).phimOnlyRows(); val h = cards(j.optJSONArray("hero")).phimOnly()   // trang chủ = mục Phim: chỉ phim
             HomeCache.rows = r; HomeCache.hero = h; rows = r; hero = h; err = null
         } catch (e: Exception) { if (rows == null) err = e.message ?: "Không kết nối được máy chủ" }
     }
@@ -491,7 +493,7 @@ fun SearchScreen(open: (Card) -> Unit) {
         delay(350)
         try {
             val j = App.api.get("/api/search?q=" + java.net.URLEncoder.encode(q.trim(), "UTF-8"))
-            items = cards(j.optJSONArray("items")) + cards(j.optJSONArray("external")); err = null
+            items = (cards(j.optJSONArray("items")) + cards(j.optJSONArray("external"))).phimOnly(); err = null   // mục Phim: chỉ phim
         } catch (e: Exception) { err = e.message }
     }
     Column(Modifier.statusBarsPadding()) {
@@ -500,7 +502,7 @@ fun SearchScreen(open: (Card) -> Unit) {
         err?.let { ErrorBox(it) }
         val l = items
         when {
-            l == null -> PagedGrid("/api/titles?sort=added", open) { Text("Mới thêm", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp) }
+            l == null -> PagedGrid("/api/titles?sort=added", open, keep = { !it.isYt }) { Text("Mới thêm", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp) }
             l.isEmpty() -> Text("Không thấy phim nào. Phim chưa có thì vào tab Yêu cầu để đặt.", color = Muted, modifier = Modifier.padding(20.dp))
             else -> androidx.compose.foundation.lazy.grid.LazyVerticalGrid(androidx.compose.foundation.lazy.grid.GridCells.Adaptive(if (l.all { it.yt != null || it.wide }) 168.dp else 104.dp),
                 contentPadding = PaddingValues(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {

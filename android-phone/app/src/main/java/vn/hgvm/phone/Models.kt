@@ -21,6 +21,16 @@ data class Card(
 
 data class Row(val key: String, val title: String, val items: List<Card>, val wide: Boolean, val link: String? = null)
 
+/** Nội dung YouTube/Facebook: video đã lưu (`yt`) hoặc phim bộ gom từ video (`wide`, ext_id ser-). Mục Phim ẩn, mục YouTube hiện. */
+val Card.isYt: Boolean get() = yt != null || wide
+
+/** Mục Phim (0.9.21): chỉ phim – bỏ thẻ YouTube. */
+fun List<Card>.phimOnly(): List<Card> = filterNot { it.isYt }
+
+/** Mục Phim (0.9.21): bỏ hàng YouTube, bỏ thẻ YouTube trong mọi hàng (kể cả Xem tiếp); hàng rỗng sau khi lọc thì bỏ cả hàng. */
+fun List<Row>.phimOnlyRows(): List<Row> = filter { it.key != "youtube" && it.link != "/youtube" }
+    .map { it.copy(items = it.items.phimOnly()) }.filter { it.items.isNotEmpty() }
+
 fun JSONArray?.objs(): List<JSONObject> = if (this == null) emptyList() else (0 until length()).mapNotNull { optJSONObject(it) }
 fun JSONArray?.strs(): List<String> = if (this == null) emptyList() else (0 until length()).map { optString(it) }
 fun JSONObject.str(k: String): String? = if (isNull(k)) null else optString(k).ifEmpty { null }
