@@ -61,6 +61,8 @@ class Settings:
         self.seg_token_ttl = int(_env("HGVM_SEG_TOKEN_TTL", "300"))
         self.max_ahead_seconds = int(_env("HGVM_MAX_AHEAD", "150"))
         self.remote_max_bitrate = int(_env("HGVM_REMOTE_MAX_KBPS", "8000"))
+        # 05/12/2026: trần thiết bị thấp hơn gốc (tiết kiệm 4G) mà gốc ≤1080p và ≤ ngưỡng này -> phát gốc. 0 = tắt
+        self.saver_remux_kbps = int(_env("HGVM_SAVER_REMUX_KBPS", "3000"))
         self.max_transcodes = int(_env("HGVM_MAX_TRANSCODES", "6"))
         self.scan_interval_min = int(_env("HGVM_SCAN_INTERVAL_MIN", "30"))
         self.full_scan_hour = int(_env("HGVM_FULL_SCAN_HOUR", "3"))

@@ -100,6 +100,7 @@ class Epoch:
         self.ended = False
         self.stopped = False
         self.cmd = sess.build_cmd(k)
+        self.hwdec = getattr(sess, "last_hwdec", False)
         self.logf = open(os.path.join(self.dir, "ffmpeg.log"), "wb")
         self.proc = subprocess.Popen(self.cmd, cwd=self.dir, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                      stderr=self.logf)
@@ -271,6 +272,7 @@ class Session:
     def build_cmd(self, k):
         b = self.bounds[k]
         cmd = [config.settings.ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "warning", "-y"]
+        self.last_hwdec = False
         if self.mode == "copy":
             venc = ["-c:v", "copy"] + (["-tag:v", "hvc1"] if self.vcodec == "hevc" else [])
             if k > 0:
@@ -279,8 +281,10 @@ class Session:
                 cmd += ["-ss", f"{b + min(0.14, (nxt - b) / 2):.3f}", "-noaccurate_seek"]
         else:
             self.encoder = self.encoder or encoders.detect()
+            self.last_hwdec = not getattr(self, "hwdec_off", False) and \
+                encoders.hwdec_ok(self.encoder, self.vcodec, self.plan["hdr"])
             venc, pre = encoders.video_args(self.encoder, self.plan["height"], self.height, self.plan["kbps"],
-                                            self.plan["hdr"], keyint_s=4)
+                                            self.plan["hdr"], keyint_s=4, hwdec=self.last_hwdec)
             # force_key_frames gte(t,n_forced*4): t tính từ điểm -ss -> keyframe tại B_k + 4n
             cmd += pre
             if k > 0:
@@ -340,6 +344,15 @@ class Session:
                         and self.retry403 < 3 and not self.closed and "403" in ep.tail()):
                     self.retry403 += 1
                     log.info("[%s] nguồn trả 403 – mở lại lần %d", self.sid, self.retry403)
+                    self.restart(ep.k0)
+                    return
+                if (ep.ended and not ep.frags and ep.init is None and ep.proc.returncode not in (0, None)
+                        and ep.hwdec and not getattr(self, "hwdec_off", False) and not self.closed):
+                    # giải mã VAAPI lỗi ngay (chưa ra init): chạy lại cùng đoạn bằng giải mã CPU
+                    self.hwdec_off = True
+                    n = encoders.hwdec_failed(self.vcodec)
+                    log.warning("[%s] giải mã VAAPI lỗi (%s, lần %d) – chạy lại bằng CPU: %s", self.sid, self.vcodec, n,
+                                ep.tail()[-200:])
                     self.restart(ep.k0)
                     return
                 pu = self.ep.produced_until()

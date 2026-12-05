@@ -65,8 +65,16 @@ def decide(f, caps, remote, user, quality):
         limit_h = int(user.get("max_remote_height") or 1080)
         if src_h > limit_h or (src_kbps and src_kbps > config.settings.remote_max_bitrate):
             target_h = min(limit_h, 1080)
+    # chỉ hạ vì trần maxh của thiết bị (không phải chọn tay / giới hạn xem từ xa)
+    by_cap = src_h > max_h and target_h is None
     if src_h > max_h:
         target_h = min(target_h or max_h, max_h)
+    if by_cap and can_copy and src_h <= 1080 and src_kbps and src_kbps <= config.settings.saver_remux_kbps:
+        # 05/12/2026: thiết bị xin trần thấp hơn gốc (vd app ĐT "Tiết kiệm dữ liệu 4G" -> maxh 720) nhưng bản gốc ≤1080p
+        # đã nhẹ (≤ HGVM_SAVER_REMUX_KBPS, mặc định 3000): phát gốc – nhanh hơn (không chuyển mã), tốn thêm ít dữ liệu.
+        # ≤1080p: mọi thiết bị giải được (Caps app tối thiểu 1080) – maxh thấp hơn chỉ là chế độ tiết kiệm.
+        reason = f"Giữ bản gốc {src_h}p (bitrate thấp {src_kbps} kb/s)"
+        target_h = None
     if target_h and target_h < src_h:
         can_copy = False
         reason = f"Hạ chất lượng xuống {target_h}p"
@@ -169,11 +177,15 @@ class Session:
         plan = self.plan
         pre, post = [], []
         cmd = [s.ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "warning", "-y"]
+        self.hwdec = False
         if plan["vcopy"]:
             venc = ["-c:v", "copy"] + (["-tag:v", "hvc1"] if (self.file.get("vcodec") == "hevc") else [])
         else:
             self.encoder = encoders.detect()
-            venc, pre = encoders.video_args(self.encoder, plan["height"], self.file.get("height"), plan["kbps"], plan["hdr"])
+            self.hwdec = not getattr(self, "hwdec_off", False) and \
+                encoders.hwdec_ok(self.encoder, self.file.get("vcodec"), plan["hdr"])
+            venc, pre = encoders.video_args(self.encoder, plan["height"], self.file.get("height"), plan["kbps"], plan["hdr"],
+                                            hwdec=self.hwdec)
             # khoá keyframe theo thời gian tương đối để không bị dồn keyframe khi -copyts
             venc = [("expr:if(isnan(prev_forced_t),1,gte(t,prev_forced_t+4))" if a.startswith("expr:") else a) for a in venc]
         cmd += pre
@@ -223,16 +235,45 @@ class Session:
             os.makedirs(d, exist_ok=True)
             self.start_pos = max(0.0, float(pos))
             self.client_pos = self.start_pos
-            cmd = self.build_cmd(self.start_pos)
-            self.cmd = cmd
-            self.logf = open(os.path.join(d, "ffmpeg.log"), "wb")
-            self.proc = subprocess.Popen(cmd, cwd=d, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=self.logf)
-            self.stopped_proc = False
+            self._spawn(d)
             # dọn epoch cũ
             for name in os.listdir(self.dir):
                 if name.startswith("e") and name != f"e{self.epoch}":
                     shutil.rmtree(os.path.join(self.dir, name), ignore_errors=True)
             return self.epoch
+
+    def _spawn(self, d):
+        cmd = self.build_cmd(self.start_pos)
+        self.cmd = cmd
+        self.logf = open(os.path.join(d, "ffmpeg.log"), "wb")
+        self.proc = subprocess.Popen(cmd, cwd=d, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=self.logf)
+        self.stopped_proc = False
+
+    def _hwdec_fallback(self):
+        """ffmpeg lỗi khi giải mã VAAPI và chưa ra init.mp4 -> chạy lại CÙNG epoch/vị trí bằng giải mã CPU (người xem
+        chỉ chờ thêm ~1 s). Trả True nếu đã chạy lại."""
+        if not getattr(self, "hwdec", False) or getattr(self, "hwdec_off", False) or self.closed:
+            return False
+        d = self.ep_dir()
+        if os.path.exists(os.path.join(d, "init.mp4")):
+            return False
+        with self.lock:
+            if self.proc is None or self.proc.poll() in (None, 0) or not self.hwdec:
+                return False
+            try:
+                with open(os.path.join(d, "ffmpeg.log"), "rb") as f:
+                    tail = f.read()[-300:].decode(errors="ignore").strip()
+            except Exception:
+                tail = ""
+            n = encoders.hwdec_failed(self.file.get("vcodec"))
+            log.warning("[%s] giải mã VAAPI lỗi (%s, lần %d) – chạy lại bằng CPU: %s", self.sid,
+                        self.file.get("vcodec"), n, tail[-200:])
+            self.hwdec_off = True
+            self._kill()
+            shutil.rmtree(d, ignore_errors=True)
+            os.makedirs(d, exist_ok=True)
+            self._spawn(d)
+        return True
 
     def _kill(self):
         if self.proc and self.proc.poll() is None:
@@ -292,6 +333,8 @@ class Session:
 
     def failed(self):
         if self.proc and self.proc.poll() not in (None, 0):
+            if self._hwdec_fallback():
+                return None
             try:
                 with open(os.path.join(self.ep_dir(), "ffmpeg.log"), "rb") as f:
                     return f.read()[-600:].decode(errors="ignore") or f"ffmpeg thoát mã {self.proc.returncode}"

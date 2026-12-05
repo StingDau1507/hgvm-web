@@ -58,7 +58,31 @@ def info():
     return {"encoder": _detected["encoder"], "tested": _detected["tested"], "requested": config.settings.hwaccel}
 
 
-def video_args(encoder, height, src_height, kbps, hdr, keyint_s=4):
+# Giải mã bằng VAAPI (05/12/2026): trước đây chỉ MÃ HOÁ bằng VAAPI, giải mã bằng CPU rồi hwupload. Đo trên .178
+# (i5-8500/UHD 630, VP9 1080p): đoạn đầu 2,3 s -> 1,0-1,3 s, CPU ~13 s -> ~1 s cho 30 s video. Chỉ codec GPU giải được
+# (UHD 630: không có AV1), không khi tone-map HDR (bộ lọc zscale chạy trên CPU). HGVM_VAAPI_HWDEC=0 để tắt.
+HWDEC_CODECS = {"h264", "hevc", "vp9"}
+HWDEC_FAIL_LIMIT = 3          # 3 lần lỗi giải mã VAAPI của 1 codec -> dùng CPU cho codec đó tới khi khởi động lại
+_hwdec_fail = {}
+
+
+def hwdec_enabled():
+    return os.environ.get("HGVM_VAAPI_HWDEC", "1") != "0"
+
+
+def hwdec_ok(encoder, vcodec, hdr):
+    v = (vcodec or "").lower()
+    return (hwdec_enabled() and encoder == "vaapi" and not hdr and v in HWDEC_CODECS
+            and _hwdec_fail.get(v, 0) < HWDEC_FAIL_LIMIT)
+
+
+def hwdec_failed(vcodec):
+    v = (vcodec or "").lower()
+    _hwdec_fail[v] = _hwdec_fail.get(v, 0) + 1
+    return _hwdec_fail[v]
+
+
+def video_args(encoder, height, src_height, kbps, hdr, keyint_s=4, hwdec=False):
     """Tham số chuyển mã video sang H.264 8-bit (kèm tone-map HDR->SDR nếu cần)."""
     scale_h = height if (height and src_height and height < src_height) else None
     maxrate, bufsize = int(kbps * 1.5), int(kbps * 2)
@@ -68,6 +92,11 @@ def video_args(encoder, height, src_height, kbps, hdr, keyint_s=4):
     if hdr:
         filters.append("zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=hable:desat=0,"
                        "zscale=t=bt709:m=bt709:r=tv")
+    if encoder == "vaapi" and hwdec and not hdr:
+        # khung hình giải mã nằm sẵn trên GPU; scale_vaapi đổi sang nv12 8-bit (nguồn 10-bit SDR) và thu nhỏ nếu cần
+        sv = f"scale_vaapi=w=-2:h={scale_h}:format=nv12" if scale_h else "scale_vaapi=format=nv12"
+        return ["-vf", sv, "-c:v", "h264_vaapi", "-profile:v", "high"] + rate + gop, \
+            ["-hwaccel", "vaapi", "-hwaccel_device", config.settings.vaapi_device, "-hwaccel_output_format", "vaapi"]
     if encoder == "vaapi":
         f = filters + ["format=nv12", "hwupload"] + ([f"scale_vaapi=w=-2:h={scale_h}"] if scale_h else [])
         return ["-vf", ",".join(f), "-c:v", "h264_vaapi", "-profile:v", "high"] + rate + gop, ["-vaapi_device", config.settings.vaapi_device]
