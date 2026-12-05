@@ -179,3 +179,25 @@ def test_cli_create_revoke_list_no_token_leak(fresh):
     assert run("revoke", "home").returncode == 0
     assert "ĐÃ THU HỒI" in run("list").stdout
     assert run("revoke", "home").returncode == 1
+
+
+def test_client_brain_connect_ip(monkeypatch):
+    """NX1: HGVM_BRAIN_CONNECT -> nối TCP tới IP đã cho (không phân giải tên), SNI vẫn là tên trong URL."""
+    import socket
+    import sys
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools"))
+    import hgvm_worker
+    seen = {}
+
+    def fake_conn(addr, timeout=None, *a, **k):
+        seen["addr"] = addr
+        raise ConnectionRefusedError("thử")
+    monkeypatch.setattr(socket, "create_connection", fake_conn)
+    monkeypatch.setattr(socket, "getaddrinfo", lambda *a, **k: pytest.fail("không được phân giải tên"))
+    monkeypatch.setenv("HGVM_BRAIN_CONNECT", "192.168.88.244")
+    w = hgvm_worker.WorkerClient("https://phim.hgvm.io.vn", token="t")
+    with pytest.raises(Exception):
+        w._post("/api/worker/hello", {})
+    assert seen["addr"] == ("192.168.88.244", 443)
+    monkeypatch.delenv("HGVM_BRAIN_CONNECT")
+    assert hgvm_worker.WorkerClient("https://phim.hgvm.io.vn", token="t")._opener is None   # không đặt: như cũ

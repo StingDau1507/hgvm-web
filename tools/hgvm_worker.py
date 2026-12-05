@@ -4,7 +4,12 @@
     w.hello(); job = w.claim(["yt.fetch"]); w.heartbeat(job["id"], {"pct": 40}) -> False nếu mất việc (bị huỷ/hết lease)
     w.complete(id, {"path": ...}) | w.fail(id, "lỗi", retry=False) | w.release(id, delay=1800)
 Token đọc từ biến HGVM_WORKER_TOKEN (không ghi vào dòng lệnh / nhật ký).
+HGVM_BRAIN_CONNECT=<IP>: nối TCP thẳng tới IP này (vd VIP 192.168.88.244) nhưng vẫn dùng tên trong URL cho SNI, Host và
+kiểm chứng chỉ – như curl --resolve. Lý do (NX1, 05/12/2026): home phân giải tên qua 8.8.8.8 ra IP WAN, gọi vòng qua
+router (hairpin) bị treo; không sửa /etc/hosts hay DNS của cả máy.
 """
+import http.client
+import socket
 import base64
 import json
 import os
@@ -26,12 +31,29 @@ class WorkerClient:
         self.caps = caps or {}
         self.timeout = timeout
         self.ctx = ssl.create_default_context()
+        self.connect_ip = os.environ.get("HGVM_BRAIN_CONNECT", "").strip()
+        self._opener = None
+        if self.connect_ip:
+            ip, ctx, tmo = self.connect_ip, self.ctx, self.timeout
+
+            class _Conn(http.client.HTTPSConnection):
+                def connect(self):          # TCP tới ip, TLS với server_hostname = tên trong URL (kiểm chứng chỉ đầy đủ)
+                    sock = socket.create_connection((ip, self.port), tmo)
+                    self.sock = ctx.wrap_socket(sock, server_hostname=self.host)
+
+            class _Handler(urllib.request.HTTPSHandler):
+                def https_open(self, req):
+                    return self.do_open(_Conn, req, context=ctx)
+
+            self._opener = urllib.request.build_opener(_Handler())
 
     def _post(self, path, data=None):
         req = urllib.request.Request(self.base + path, data=json.dumps(data or {}).encode(), method="POST",
                                      headers={"Content-Type": "application/json", "Authorization": "Bearer " + self.token})
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout, context=self.ctx) as r:
+            op = self._opener.open(req, timeout=self.timeout) if self._opener else \
+                urllib.request.urlopen(req, timeout=self.timeout, context=self.ctx)
+            with op as r:
                 return r.status, json.loads(r.read() or b"{}")
         except urllib.error.HTTPError as e:
             try:
