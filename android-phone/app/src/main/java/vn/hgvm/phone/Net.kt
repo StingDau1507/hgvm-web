@@ -14,6 +14,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -31,15 +35,25 @@ class HttpError(val code: Int, msg: String, val body: JSONObject = JSONObject())
 
 /**
  * Đường đi tới máy chủ (dịch vụ HGVM cho app, cổng 8092 – cùng dịch vụ với app TV):
- *  - ở mạng nhà: thẳng http://192.168.88.243:8092 (xem file gốc, không qua đường hầm);
+ *  - ở mạng nhà: thẳng tới máy chủ trong nhà (xem file gốc, không qua đường hầm), theo thứ tự HOMES:
+ *    VIP http://192.168.88.244:8092 (luôn ở máy đầu não) trước, http://192.168.88.243:8092 (home, chuyển tiếp) dự phòng;
  *  - ra ngoài (4G, Wi-Fi khác): đường hầm riêng NetBird chạy trong app -> http://127.0.0.1:18092.
  * Đổi mạng thì tự chọn lại (App đăng ký theo dõi mạng).
  */
 object Conn {
-    const val HOME = "http://192.168.88.243:8092"
+    /** Máy chủ trong nhà theo thứ tự ưu tiên (0.9.21): .244 trước, .243 dự phòng. Chọn lại mỗi lần kiểm mạng (atHome). */
+    val HOMES = listOf("http://192.168.88.244:8092", "http://192.168.88.243:8092")
     const val ENROLL_URL = "https://netbird.hgvm.io.vn/hgvm/enroll"
     private const val PORT = 18092
     const val LOCAL = "http://127.0.0.1:$PORT"
+
+    /** Địa chỉ trong nhà đang dùng (lần thăm dò gần nhất trả lời được; mặc định HOMES[0]). */
+    @Volatile var home: String = HOMES[0]
+        private set
+
+    /** Token đăng nhập CHỈ gửi tới đúng các gốc này: HOMES + LOCAL (so khớp scheme + host + cổng, không so tiền tố chuỗi). */
+    private val TRUSTED: List<HttpUrl> = (HOMES + LOCAL).map { it.toHttpUrl() }
+    fun trusted(u: HttpUrl): Boolean = TRUSTED.any { it.scheme == u.scheme && it.host == u.host && it.port == u.port }
 
     sealed interface State {
         data object Idle : State
@@ -49,10 +63,10 @@ object Conn {
     }
 
     val state = MutableStateFlow<State>(State.Idle)
-    /** Đường dùng lần gần nhất: đang nối lại thì vẫn gọi theo đường đó (ở ngoài mà gọi HOME sẽ chui qua Tailscale). */
+    /** Đường dùng lần gần nhất: đang nối lại thì vẫn gọi theo đường đó (ở ngoài mà gọi địa chỉ trong nhà sẽ chui qua Tailscale). */
     @Volatile private var lastBase: String? = null
     val base: String get() = (state.value as? State.Ready)?.base ?: lastBase
-        ?: if (::ctx.isInitialized && configured && (forceTunnel || homeLan() == null)) LOCAL else HOME
+        ?: if (::ctx.isInitialized && configured && (forceTunnel || homeLan() == null)) LOCAL else home
     val atHomeNow: Boolean get() = (state.value as? State.Ready)?.home == true
 
     private lateinit var ctx: Context
@@ -98,7 +112,7 @@ object Conn {
     /** Dải mạng trong nhà: 192.168.88.x (máy tính, điện thoại), 192.168.40.x (Wi-Fi IoT: TV, máy chiếu…). */
     private val HOME_NETS = setOf(88, 40)
 
-    /** Wi-Fi/dây của nhà: mạng thật (không qua VPN) có địa chỉ 192.168.88.x hoặc 192.168.40.x. Tailscale tới được 192.168.88.243 không tính. */
+    /** Wi-Fi/dây của nhà: mạng thật (không qua VPN) có địa chỉ 192.168.88.x hoặc 192.168.40.x. Tailscale tới được máy chủ trong nhà không tính. */
     private fun homeLan(): Network? = physical().firstOrNull { n ->
         val c = cm.getNetworkCapabilities(n)
         (c?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true || c?.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) == true) &&
@@ -113,10 +127,20 @@ object Conn {
         val lan = homeLan()
         // đã có đường hầm mà không ở Wi-Fi nhà -> là ở ngoài (kể cả khi Tailscale vẫn tới được máy chủ)
         if (lan == null && configured) return@withContext false
-        try {
-            val c = if (lan != null) probeHttp.newBuilder().socketFactory(lan.socketFactory).build() else probeHttp
-            c.newCall(Request.Builder().url("$HOME/healthz").build()).execute().use { it.code == 200 }
-        } catch (_: Exception) { false }
+        val c = if (lan != null) probeHttp.newBuilder().socketFactory(lan.socketFactory).build() else probeHttp
+        val h = pickHome(c) ?: return@withContext false
+        home = h
+        true
+    }
+
+    /** Thăm dò /healthz MỌI địa chỉ HOMES cùng lúc; trả địa chỉ ĐẦU TIÊN THEO THỨ TỰ HOMES trả lời 200 (null = không cái nào). */
+    private suspend fun pickHome(c: OkHttpClient): String? = coroutineScope {
+        val probes = HOMES.map { h ->
+            async(Dispatchers.IO) {
+                try { c.newCall(Request.Builder().url("$h/healthz").build()).execute().use { it.code == 200 } } catch (_: Exception) { false }
+            }
+        }
+        HOMES.indices.firstOrNull { probes[it].await() }?.let { HOMES[it] }
     }
 
     /** Mạng thật mà cả app đang bám vào (để đường hầm không chui qua VPN khác). */
@@ -167,7 +191,7 @@ object Conn {
             stopTunnel()
             // ở nhà mà Tailscale vẫn bật: bám thẳng Wi-Fi nhà, không để VPN chen vào
             withContext(Dispatchers.IO) { bindTo(if (vpnOn()) homeLan() else null) }
-            State.Ready(HOME, true)
+            State.Ready(home, true)
         } else if (!configured) {
             State.Failed("Không thấy máy chủ trong mạng nhà. Máy này chưa được cấp đường hầm – đăng xuất rồi đăng nhập lại.")
         } else try {
@@ -245,7 +269,7 @@ object Conn {
      */
     suspend fun enroll(username: String, password: String, totp: String, onPending: (String) -> Unit): String = withContext(Dispatchers.IO) {
         val home = atHome()
-        val url = if (home) "$HOME/tv/tunnel/enroll" else ENROLL_URL
+        val url = if (home) "${Conn.home}/tv/tunnel/enroll" else ENROLL_URL
         val body = JSONObject().put("client", "app").put("username", username.trim()).put("password", password)
             .put("totp", totp.trim()).put("name", deviceName()).put("model", "${Build.MANUFACTURER} ${Build.MODEL}")
             .put("app_version", BuildConfig.VERSION_NAME)
@@ -269,7 +293,7 @@ object Conn {
             catch (e: Exception) { prefs.edit().clear().apply(); throw Exception("Không nối được đường hầm: ${e.message}") }
         } else {
             // ở nhà: gia nhập đường hầm ngay (nền) để lúc ra ngoài là dùng được, không phải đăng nhập lại
-            state.value = State.Ready(HOME, true)
+            state.value = State.Ready(Conn.home, true)
             kotlin.concurrent.thread {
                 try {
                     startTun()
@@ -312,8 +336,7 @@ class Api(ctx: Context) {
             val req = chain.request()
             val b = req.newBuilder().header("X-HGVM", "1").header("User-Agent", "HGVM-Phone/${BuildConfig.VERSION_NAME} (Android ${Build.VERSION.RELEASE})")
             val t = token
-            val u = req.url.toString()
-            if (t != null && (u.startsWith(Conn.HOME) || u.startsWith(Conn.LOCAL))) b.header("Authorization", "Bearer $t")
+            if (t != null && Conn.trusted(req.url)) b.header("Authorization", "Bearer $t")
             val resp = chain.proceed(b.build())
             if (resp.code == 401 && t != null && req.url.encodedPath.let { it.startsWith("/api/") || it == "/tv/play" }) {
                 token = null // phiên bị xoá trên web / đổi mật khẩu -> về màn đăng nhập

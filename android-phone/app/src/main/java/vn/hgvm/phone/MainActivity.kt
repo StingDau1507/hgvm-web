@@ -282,9 +282,26 @@ fun SignedIn() {
     UpdateDialog()
 }
 
+/** Màn hình gốc của từng mục (0.9.21). */
+fun Section.root(): Screen = when (this) {
+    Section.Phim -> Screen.Home
+    Section.YouTube -> Screen.YouTube
+}
+
+/** Mở app: vào mục đã nhớ; chưa chọn lần nào -> màn chọn mục. Đổi mục -> dựng lại khung (ngăn xếp màn hình mới). */
 @Composable
 fun MainShell() {
-    val stack = remember { mutableStateListOf<Screen>(Screen.Home) }
+    remember { SectionState.load() }
+    val section by SectionState.current.collectAsState()
+    val s = section
+    if (s == null) { SectionChooser(); return }
+    key(s) { SectionShell(s) }
+}
+
+@Composable
+fun SectionShell(section: Section) {
+    val root = section.root()
+    val stack = remember { mutableStateListOf<Screen>(root) }
     val top = stack.last()
     val tab = stack.first()
     val ctx = LocalContext.current as MainActivity
@@ -295,13 +312,17 @@ fun MainShell() {
     LaunchedEffect(deep) { deep?.let { go(Screen.Detail(it)); Deep.open.value = null } }
     LaunchedEffect(Unit) { ctx.askNotifPermission() }
     BackHandler(stack.size > 1) { stack.removeAt(stack.lastIndex) }
-    BackHandler(stack.size == 1 && tab != Screen.Home) { stack.clear(); stack.add(Screen.Home) }
+    BackHandler(stack.size == 1 && tab != root) { stack.clear(); stack.add(root) }
     Scaffold(containerColor = Bg, bottomBar = { Column {
         NowPlayingBar()
         NavigationBar(containerColor = Color(0xFF0E0E0E)) {
-            listOf(Triple(Screen.Home, "Trang chủ", Icons.Filled.Home), Triple(Screen.Search, "Tìm kiếm", Icons.Filled.Search),
-                Triple(Screen.MyList, "Danh sách", Icons.Filled.Favorite), Triple(Screen.Requests, "Yêu cầu", Icons.Filled.Star),
-                Triple(Screen.Me, "Tôi", Icons.Filled.AccountCircle)).forEach { (s, l, ic) ->
+            val tabs = when (section) {
+                Section.Phim -> listOf(Triple(Screen.Home, "Trang chủ", Icons.Filled.Home), Triple(Screen.Search, "Tìm kiếm", Icons.Filled.Search),
+                    Triple(Screen.MyList, "Danh sách", Icons.Filled.Favorite), Triple(Screen.Requests, "Yêu cầu", Icons.Filled.Star),
+                    Triple(Screen.Me, "Tôi", Icons.Filled.AccountCircle))
+                Section.YouTube -> listOf(Triple(Screen.YouTube, "YouTube", Icons.Filled.PlayArrow), Triple(Screen.Me, "Tôi", Icons.Filled.AccountCircle))
+            }
+            tabs.forEach { (s, l, ic) ->
                 NavigationBarItem(selected = tab == s, onClick = { stack.clear(); stack.add(s) },
                     icon = { Box { Icon(ic, l); if (s == Screen.Me && unread > 0) Dot(Modifier.align(Alignment.TopEnd)) } },
                     label = { Text(l, fontSize = 11.sp) },
@@ -324,11 +345,11 @@ fun MainShell() {
                         TitleBar(top.title, back = { stack.removeAt(stack.lastIndex) }); PagedGrid(top.path, ::open)
                     }
                     Screen.Notifications -> NotificationsScreen({ stack.removeAt(stack.lastIndex) }) { go(Screen.Detail(it)) }
-                    Screen.Profiles -> ProfilePicker(canCancel = true) { stack.clear(); stack.add(Screen.Home) }
+                    Screen.Profiles -> ProfilePicker(canCancel = true) { stack.clear(); stack.add(root) }
                     is Screen.Remote -> RemoteScreen(top.id) { stack.removeAt(stack.lastIndex) }
                     Screen.PairTv -> PairTvScreen { stack.removeAt(stack.lastIndex) }
                     Screen.Hot -> HotScreen(::open) { stack.removeAt(stack.lastIndex) }
-                    Screen.YouTube -> YouTubeScreen({ stack.removeAt(stack.lastIndex) }, { go(it) }, ctx.ytPlay)
+                    Screen.YouTube -> YouTubeScreen(if (stack.size > 1) { { stack.removeAt(stack.lastIndex) } } else null, { go(it) }, ctx.ytPlay)
                     is Screen.YtChannel -> YtChannelScreen(top.name, { stack.removeAt(stack.lastIndex) }, { go(it) }, ctx.ytPlay)
                     is Screen.YtPlaylist -> YtPlaylistScreen(top.id, top.title, top.channel, { stack.removeAt(stack.lastIndex) }, ctx.ytPlay)
                 }
@@ -380,10 +401,7 @@ fun HomeScreen(open: (Card) -> Unit, go: (Screen) -> Unit, bell: () -> Unit, pla
                     Spacer(Modifier.weight(1f))
                     Text("Phim lẻ", color = Color.White, fontSize = 14.sp, maxLines = 1, modifier = Modifier.clickable { go(Screen.Browse("Phim lẻ", "/api/titles?kind=movie&sort=updated")) }.padding(horizontal = 6.dp, vertical = 8.dp))
                     Text("Phim bộ", color = Color.White, fontSize = 14.sp, maxLines = 1, modifier = Modifier.clickable { go(Screen.Browse("Phim bộ", "/api/titles?kind=tv&sort=updated")) }.padding(horizontal = 6.dp, vertical = 8.dp))
-                    Row(Modifier.clickable { go(Screen.YouTube) }.padding(horizontal = 6.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        YtLogo(13.dp)
-                        Text("YouTube", color = Color.White, fontSize = 14.sp, maxLines = 1, softWrap = false, modifier = Modifier.padding(start = 4.dp))
-                    }
+                    SectionSwitch(Section.Phim)   // đổi mục (0.9.21): thay lối vào YouTube cũ
                     IconButton(onClick = bell) {
                         Box { Icon(Icons.Filled.Notifications, "Thông báo", tint = Color.White); if (unread > 0) Dot(Modifier.align(Alignment.TopEnd)) }
                     }
@@ -393,7 +411,7 @@ fun HomeScreen(open: (Card) -> Unit, go: (Screen) -> Unit, bell: () -> Unit, pla
         }
         items(r, key = { it.key }) { row ->
             if (row.key == "youtube" || row.link == "/youtube") {
-                YtCardRow(row.title, row.items, { go(Screen.YouTube) }) { c, i -> YtQueue.cards(row.items, i, row.title); play(c, null, null) }
+                YtCardRow(row.title, row.items, { SectionState.switchTo(Section.YouTube) }) { c, i -> YtQueue.cards(row.items, i, row.title); play(c, null, null) }
                 return@items
             }
             val more: (() -> Unit)? = when {
@@ -911,7 +929,7 @@ fun MeScreen(go: (Screen) -> Unit) {
             Column {
                 Text("Kết nối", color = Color.White, fontSize = 15.sp)
                 Text(when {
-                    c is Conn.State.Ready && c.home -> "Trong mạng nhà – xem trực tiếp"
+                    c is Conn.State.Ready && c.home -> "Trong mạng nhà – xem trực tiếp (${c.base.removePrefix("http://")})"
                     c is Conn.State.Ready -> "Ngoài nhà – qua đường hầm riêng" + (if (Conn.metered()) " · đang dùng 4G" else "") + (if (force) " (bắt buộc)" else "")
                     c is Conn.State.Failed -> "Lỗi: ${c.msg}"
                     else -> "Đang kết nối…"

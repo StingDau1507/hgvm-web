@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -335,7 +336,7 @@ private fun LazyListScope.videoList(list: List<JSONObject>, pfx: String, label: 
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun YouTubeScreen(back: () -> Unit, go: (Screen) -> Unit, p: YtPlay) {
+fun YouTubeScreen(back: (() -> Unit)?, go: (Screen) -> Unit, p: YtPlay) {   // back = null: YouTube là mục gốc (0.9.21)
     var q by rememberSaveable { mutableStateOf("") }
     var kind by rememberSaveable { mutableStateOf("music") }
     var cat by rememberSaveable { mutableStateOf("") }               // "" | am-nhac | karaoke | youtube-video
@@ -393,7 +394,9 @@ fun YouTubeScreen(back: () -> Unit, go: (Screen) -> Unit, p: YtPlay) {
     Column(Modifier.statusBarsPadding()) {
         // thanh trên kiểu YouTube: ← [logo] YouTube ............ 🔍
         Row(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { if (searchOpen) { searchOpen = false; q = "" } else back() }) { Icon(Icons.Filled.ArrowBack, "Quay lại", tint = Color.White) }
+            if (searchOpen || back != null) IconButton(onClick = { if (searchOpen) { searchOpen = false; q = "" } else back?.invoke() }) {
+                Icon(Icons.Filled.ArrowBack, "Quay lại", tint = Color.White)
+            } else Spacer(Modifier.width(10.dp))
             if (searchOpen || q.isNotBlank()) {
                 OutlinedTextField(q, { q = it }, placeholder = { Text("Tìm YouTube, dán link YT/Facebook", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     singleLine = true, shape = RoundedCornerShape(24.dp),
@@ -406,6 +409,7 @@ fun YouTubeScreen(back: () -> Unit, go: (Screen) -> Unit, p: YtPlay) {
                 YtLogo(20.dp)
                 Text("YouTube", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color.White, letterSpacing = (-0.5).sp,
                     modifier = Modifier.padding(start = 6.dp).weight(1f))
+                if (back == null) SectionSwitch(Section.YouTube)   // đổi mục: về Phim
                 IconButton(onClick = { searchOpen = true }) { Icon(Icons.Filled.Search, "Tìm", tint = Color.White) }
             }
         }
