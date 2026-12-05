@@ -522,6 +522,11 @@ async def search(request):
 CHANNEL_TTL = 30 * 60          # quá hạn này: vẫn trả bản cũ ngay, làm mới ở nền
 CHANNEL_STALE = 7 * 86400      # cũ hơn nữa mới bắt chờ tải lại
 PREWARM_AGE = 3 * 3600         # kênh của video đã tải: tự làm mới ở nền khi cũ hơn mức này
+# Làm nóng kênh khi khởi động lạnh (05/12/2026): 59 kênh x 3 tab yt-dlp cùng lúc trong tiến trình web giành GIL -> vòng
+# xử lý uvicorn treo nhiều phút. Hoãn sau khởi động + giới hạn số kênh làm mới song song (mỗi lượt scheduler 60 s).
+PREWARM_DELAY = int(os.environ.get("HGVM_YT_PREWARM_DELAY", "240"))      # giây sau khi nạp mô-đun
+PREWARM_PARALLEL = int(os.environ.get("HGVM_YT_PREWARM_PARALLEL", "2"))  # số kênh làm nóng cùng lúc (0 = tắt prewarm)
+_LOADED_AT = time.time()
 CHANNEL_MAX = 5000     # đọc tới ngần này video của kênh (trước 500: kênh lớn bị cắt)
 _chan_cache = {}   # "c:<kênh>" | "p:<danh sách phát>" -> (thời điểm, dữ liệu); có bản trên đĩa (cache/yt-chan)
 _refreshing = set()
@@ -648,14 +653,23 @@ def _cached(key, fn):
 
 def prewarm():
     """Giữ sẵn trang kênh của các kênh có video đã tải (ít kênh) – mở trang kênh không phải chờ YouTube."""
+    if PREWARM_PARALLEL <= 0 or time.time() - _LOADED_AT < PREWARM_DELAY:
+        return
+    with _chan_lock:
+        room = PREWARM_PARALLEL - sum(1 for k in _refreshing if k.startswith("c:"))
+    if room <= 0:
+        return
     ids = db.get_setting("yt_channel_ids") or {}
     for r in db.q("SELECT DISTINCT channel FROM titles WHERE ext_id LIKE 'yt-%' AND channel IS NOT NULL"):
         cid = ids.get(r["channel"])
         if not cid:
             continue
         c = _cache_get("c:" + cid)
-        if not c or time.time() - c[0] > PREWARM_AGE:
+        if (not c or time.time() - c[0] > PREWARM_AGE) and ("c:" + cid) not in _refreshing:
             _refresh_bg("c:" + cid, _channel_loader(cid, r["channel"]))
+            room -= 1
+            if room <= 0:
+                return
 
 
 def _playlist_counts(pls):
