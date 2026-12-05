@@ -220,3 +220,19 @@ def test_two_slots_claim_two_jobs(env, monkeypatch):
     assert {r["worker_id"] for r in db.q("SELECT * FROM jobs WHERE status='running'")} == {y.api.w["id"]}
     ev.set(); wait_threads(y); y.tick()
     assert db.q1("SELECT COUNT(*) n FROM jobs WHERE status='done'")["n"] == 2
+
+
+def test_one_token_shared_caps(tmp_path):
+    """Runner chạy cả --yt-api và --channels bằng MỘT token: hai client phải gửi CÙNG caps (hợp), không ghi đè lẫn nhau."""
+    from hgvm_worker import WorkerClient
+    a = types.SimpleNamespace(data=str(tmp_path / "rdata"), media_root=str(tmp_path), python=sys.executable,
+                              ffprobe="ffprobe", min_free_gb=0, node="", yt_cookies="", yt_sources="",
+                              yt_api="http://127.0.0.1:9", caps="nas_write,cloud_mounts")
+    y = R.YtFetcher(None, a)
+    ch = WorkerClient("http://127.0.0.1:9", caps=R.shared_worker_caps(a))
+    assert y.api.caps is ch.caps                                   # cùng một dict -> hello nào cũng gửi đủ
+    for k in ("yt", "nas_write", "cloud_mounts"):
+        assert ch.caps[k] is True
+    assert wa.caps_ok(["yt"], ch.caps) and wa.caps_ok(["cloud_mounts", "nas_write"], ch.caps)
+    b = types.SimpleNamespace(caps="")                             # không --caps: vẫn có host, không lỗi
+    assert set(R.shared_worker_caps(b)) == {"host"}

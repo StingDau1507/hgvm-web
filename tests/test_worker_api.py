@@ -137,3 +137,45 @@ def test_standby_blocks_worker_api(monkeypatch):
     monkeypatch.setattr(config.settings, "standby", True)
     assert call(main.StandbyGuard(ok_app), "POST", "/api/worker/claim") == 503
     assert call(main.StandbyGuard(ok_app), "GET", "/api/admin/workers") == 503
+
+
+def test_revoke(fresh, monkeypatch):
+    """Thu hồi theo tên: token hết dùng được ngay (HTTP 401), worker khác không bị ảnh hưởng; việc đang giữ về hàng đợi khi hết lease."""
+    from starlette.applications import Starlette
+    from starlette.testclient import TestClient
+    from app import security
+    monkeypatch.setattr(security, "is_admin_net", lambda ip: True)
+    _, tok = W("home", {"yt": True})
+    _, tok2 = W("mini", {"yt": True})
+    c = TestClient(Starlette(routes=wa.routes))
+    H = {"Authorization": "Bearer " + tok}
+    jid = wa.enqueue("yt", {}, needs=["yt"])
+    assert c.post("/api/worker/claim", json={"kinds": ["yt"]}, headers=H).json()["job"]["id"] == jid
+    assert wa.revoke_worker("home") == 1
+    assert wa.revoke_worker("home") == 0 and wa.revoke_worker("khong-co") == 0
+    assert c.post("/api/worker/hello", json={}, headers=H).status_code == 401
+    assert c.post(f"/api/worker/jobs/{jid}/heartbeat", json={}, headers=H).status_code == 401
+    assert wa.worker_by_token(tok2)["name"] == "mini"
+    now = db.now()
+    monkeypatch.setattr(db, "now", lambda: now + wa.LEASE_SEC + 1)   # hết lease -> mini nhận lại được
+    H2 = {"Authorization": "Bearer " + tok2}
+    assert c.post("/api/worker/claim", json={"kinds": ["yt"]}, headers=H2).json()["job"]["id"] == jid
+
+
+def test_cli_create_revoke_list_no_token_leak(fresh):
+    """CLI: create in token (chỉ khi tạo – C-5a ghi thẳng vào file 600), list không in token/sha, revoke trả mã 0/1."""
+    import subprocess
+    import sys
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    env = dict(os.environ, HGVM_DATA_DIR=fresh, PYTHONPATH=root)
+    run = lambda *a: subprocess.run([sys.executable, "-m", "app.worker_api", *a], cwd=root, env=env, capture_output=True, text=True)
+    r = run("create", "home", '{"yt": true}')
+    tok = r.stdout.strip()
+    assert r.returncode == 0 and tok.startswith("hw_") and len(tok) > 40
+    lst = run("list")
+    assert lst.returncode == 0 and "home bật" in lst.stdout and tok not in lst.stdout
+    h = db.q1("SELECT token_hash FROM workers WHERE name='home'")
+    assert h and h["token_hash"] not in lst.stdout
+    assert run("revoke", "home").returncode == 0
+    assert "ĐÃ THU HỒI" in run("list").stdout
+    assert run("revoke", "home").returncode == 1

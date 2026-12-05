@@ -993,6 +993,19 @@ class YtSlot:
         return bool(self.thread and self.thread.is_alive())
 
 
+def shared_worker_caps(a, extra=None):
+    """Một runner = một token = MỘT worker trên đầu não; mỗi client (YouTube, kênh) gửi hello kèm caps và đầu não GHI ĐÈ
+    bằng bản đến sau -> mọi client phải dùng CHUNG một dict caps (hợp của tất cả), không thì nửa số việc không khớp needs
+    (lỗi phát hiện 05/12/2026 trước C-5: yt.fetch cần "yt", kênh cần "nas_write"/"cloud_mounts")."""
+    caps = getattr(a, "_worker_caps", None)
+    if caps is None:
+        caps = {k: True for k in (getattr(a, "caps", "") or "").split(",") if k}
+        caps["host"] = socket.gethostname()
+        a._worker_caps = caps
+    caps.update(extra or {})
+    return caps
+
+
 class YtFetcher:
     """Tải video YouTube đã được duyệt (website ghi yt/queue.json).
     --yt-sources rỗng: 1 luồng như cũ. Có danh sách địa chỉ nguồn: mỗi địa chỉ một luồng (yt-dlp --source-address),
@@ -1023,7 +1036,7 @@ class YtFetcher:
         self.api, self.api_jobs = None, {}   # api_jobs: id yêu cầu -> id việc trên đầu não
         if getattr(a, "yt_api", ""):
             from hgvm_worker import WorkerClient
-            caps = {"yt": True, "wan_ips": [s.src for s in self.slots if s.src], "host": socket.gethostname()}
+            caps = shared_worker_caps(a, {"yt": True, "wan_ips": [s.src for s in self.slots if s.src]})
             self.api = WorkerClient(a.yt_api, caps=caps)
 
     # tương thích chỗ cũ (Runner tắt dịch vụ, website đọc "current")
@@ -1976,8 +1989,7 @@ class Runner:
         names = [x.strip() for x in (getattr(a, "channels", "") or "").split(",") if x.strip()]
         if names:
             from hgvm_worker import ChannelSync, WorkerClient
-            caps = {k: True for k in (getattr(a, "caps", "") or "").split(",") if k}
-            self.chsync = ChannelSync(WorkerClient(a.brain_url, caps=caps), a.data, names)
+            self.chsync = ChannelSync(WorkerClient(a.brain_url, caps=shared_worker_caps(a)), a.data, names)
 
     LABELS = {"tick": "", "fetcher": "tải cloud", "cleaner": "dọn phim", "yt": "tải YouTube", "yt_trash": "xoá video YouTube",
               "yt_move": "chuyển mục video YouTube", "yt_series": "gom phim bộ", "subs": "chép phụ đề ra NAS"}

@@ -92,6 +92,12 @@ def create_worker(name, caps=None):
     return tok
 
 
+def revoke_worker(name):
+    """Thu hồi worker: token hết dùng được ngay (xác thực chỉ nhận enabled=1). Việc đang giữ tự về hàng đợi khi hết lease
+    (LEASE_SEC) như worker chết. Trả số worker vừa bị tắt (0 = không có / đã thu hồi)."""
+    return db.x("UPDATE workers SET enabled=0 WHERE name=? AND enabled=1", (name,)).rowcount
+
+
 def worker_by_token(tok):
     if not tok:
         return None
@@ -296,10 +302,19 @@ routes = [
 ]
 
 
-if __name__ == "__main__":  # python3 -m app.worker_api create <tên> ['{"caps": ...}']
+if __name__ == "__main__":  # python3 -m app.worker_api create <tên> ['{"caps": ...}'] | revoke <tên> | list
     if len(sys.argv) >= 3 and sys.argv[1] == "create":
         ensure_schema()
         print(create_worker(sys.argv[2], json.loads(sys.argv[3]) if len(sys.argv) > 3 else {}))
+    elif len(sys.argv) == 3 and sys.argv[1] == "revoke":
+        ensure_schema()
+        n = revoke_worker(sys.argv[2])
+        print(f"đã thu hồi {sys.argv[2]}" if n else f"không có worker đang bật tên {sys.argv[2]}")
+        sys.exit(0 if n else 1)
+    elif len(sys.argv) == 2 and sys.argv[1] == "list":   # không in token (DB chỉ có sha256)
+        ensure_schema()
+        for r in db.q("SELECT name, enabled, last_seen_at, last_ip FROM workers ORDER BY name"):
+            print(r["name"], "bật" if r["enabled"] else "ĐÃ THU HỒI", r["last_seen_at"] or "-", r["last_ip"] or "-")
     else:
         print(__doc__)
         sys.exit(2)
