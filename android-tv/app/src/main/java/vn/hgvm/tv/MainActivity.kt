@@ -56,7 +56,9 @@ class MainActivity : ComponentActivity() {
     fun play(titleId: String, episodeId: String?, start: Double?, label: String) {
         startActivity(Intent(this, PlayerActivity::class.java)
             .putExtra("title_id", titleId).putExtra("episode_id", episodeId)
-            .putExtra("start", start ?: -1.0).putExtra("label", label))
+            // vị trí > 0 lấy lúc nạp màn hình có thể đã cũ -> -1 = máy chủ dùng vị trí xem tiếp MỚI NHẤT lúc bấm phát;
+            // 0 = "Xem từ đầu" (gửi tường minh)
+            .putExtra("start", start?.takeIf { it <= 0.0 } ?: -1.0).putExtra("label", label))
     }
 
     /** Phát thẳng video YouTube (không lưu về máy chủ). */

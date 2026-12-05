@@ -405,6 +405,7 @@ class PlayerActivity : AppCompatActivity() {
                 val body = JSONObject().put("title_id", titleId).put("episode_id", ep).put("caps", caps()).put("stereo_only", stereoOnly)
                 if (ep == episodeIdOfAudio) audioIdx?.let { body.put("audio", it) }
                 prefAudioLang?.let { body.put("audio_lang", it) }
+                start?.let { body.put("start", it) }   // máy chủ bắt đầu cắt ĐÚNG vị trí app sẽ phát (trước: lệch -> chạy lại ffmpeg)
                 val s = App.api.post("/tv/play", body)
                 setup(s, start ?: s.optDouble("resume", 0.0))
             } catch (e: HttpError) {
