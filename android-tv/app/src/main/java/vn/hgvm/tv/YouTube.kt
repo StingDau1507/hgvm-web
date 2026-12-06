@@ -56,6 +56,13 @@ import org.json.JSONObject
 
 const val YT_PAGE = 300   // video đã tải về: mỗi lần lấy ngần này (máy chủ trả tổng thật)
 const val YT_COLS = 3     // 1.9.0: lưới video 3 cột (trước 4), chữ lớn
+const val FOCUS_TRIES = 10
+const val BOTTOM_PAD_DP = 96   // B6: hàng cuối đang chọn cuộn lên đủ để thấy dòng "kênh · thời gian" trên dải chân
+const val FOCUS_WATCHDOG_MS = 4000L
+
+/** B1: chó canh đặt con trỏ – chỉ khi chưa thẻ nào được chọn VÀ người xem chưa bấm phím kể từ lúc mở màn. */
+fun focusWatchdog(cardFocused: Boolean, lastUserKey: Long, openedAt: Long): Boolean = !cardFocused && lastUserKey < openedAt
+
 const val YT_CARD_DP = 268 // 1.9.0: thẻ ~ (960 - 76 thanh trái - 16 - 20 - 8 - 2x18) / 3 dp ở khung 960x540 dp
 
 private fun fmtLen(s: Int?): String = when {
@@ -141,19 +148,42 @@ fun YouTubeScreen(nav: Nav, playYt: (String, String, String?) -> Unit, playLib: 
     }
     // 1.9.0: mở lần đầu: KHÔNG focus ô tìm (không bật bàn phím) – con trỏ vào thẻ đầu (Xem tiếp, không có thì lưới);
     // quay lại (từ trang kênh, trình phát…): về thẻ / kênh vừa chọn (rememberFocus "youtube")
+    // 1.9.2 (B1): chờ dữ liệu (tối đa 15 s), rồi thử lại tới khi một thẻ THẬT SỰ nhận con trỏ (thẻ có thể chưa kịp vẽ)
+    var cardFocused by remember { mutableStateOf(false) }
     suspend fun focusFirst() {
-        kotlinx.coroutines.withTimeoutOrNull(5000) { androidx.compose.runtime.snapshotFlow { all != null && contDone }.first { it } }
-        delay(80)
-        try { if (cont.isNotEmpty() && cat == "") contFr.requestFocus() else libFr.requestFocus() } catch (_: Exception) {}
+        kotlinx.coroutines.withTimeoutOrNull(15_000) { androidx.compose.runtime.snapshotFlow { all != null && contDone }.first { it } }
+        repeat(FOCUS_TRIES) {
+            delay(120)
+            try { if (cont.isNotEmpty() && cat == "") contFr.requestFocus() else libFr.requestFocus() } catch (_: Exception) {}
+            delay(80)
+            if (cardFocused) return
+        }
     }
+    val openedAt = remember { android.os.SystemClock.uptimeMillis() }
     LaunchedEffect(Unit) { if (FocusMemory.last["youtube"] == null) focusFirst() }
+    // dự phòng: 4 s sau khi vào mục Video mà chưa thẻ nào được chọn và người xem chưa bấm phím -> đặt con trỏ khi dữ liệu về
+    LaunchedEffect(Unit) {
+        delay(FOCUS_WATCHDOG_MS)
+        if (focusWatchdog(cardFocused, KeyGate.lastUserKey, openedAt)) focusFirst()
+    }
     // thanh trái "Tìm kiếm" -> hiện ô tìm rồi đặt con trỏ vào (bàn phím ảo của TV bật khi ô nhận focus)
     val searchSignal = rememberSearchSignal()
-    LaunchedEffect(searchSignal) { if (searchSignal > 0) { showSearch = true; delay(80); try { fr.requestFocus() } catch (_: Exception) {} } }
+    // chỉ lệnh MỚI (màn này tạo lại khi quay từ Xem sau/Đã xem thì không mở lại ô tìm theo lệnh cũ)
+    LaunchedEffect(searchSignal) {
+        if (takeSignal(searchSignal, VideoNav.searchHandled)) {
+            VideoNav.searchHandled = searchSignal; showSearch = true; delay(80); try { fr.requestFocus() } catch (_: Exception) {}
+        }
+    }
     // thanh trái "Trang chủ" -> đóng ô tìm, về "Tất cả", con trỏ ở thẻ đầu
     val homeSignal = rememberHomeSignal()
-    LaunchedEffect(homeSignal) { if (homeSignal > 0) { kb?.hide(); showSearch = false; q = ""; cat = ""; focusFirst() } }
-    fun videoFocus(c: Card, f: Boolean) { if (f) hintId = if (c.yt != null) c.id else null else if (hintId == c.id) hintId = null }
+    LaunchedEffect(homeSignal) {
+        if (takeSignal(homeSignal, VideoNav.homeHandled)) {
+            VideoNav.homeHandled = homeSignal; kb?.hide(); showSearch = false; q = ""; cat = ""; focusFirst()
+        }
+    }
+    fun videoFocus(c: Card, f: Boolean) {
+        if (f) { cardFocused = true; hintId = if (c.yt != null) c.id else null } else if (hintId == c.id) hintId = null
+    }
     fun save(it: JSONObject) = scope.launch {
         try { msg = ytSave(it, kind); reload++ }
         catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { msg = e.message }
@@ -162,7 +192,7 @@ fun YouTubeScreen(nav: Nav, playYt: (String, String, String?) -> Unit, playLib: 
     Box(Modifier.fillMaxSize()) {
     CompositionLocalProvider(LocalBringIntoViewSpec provides MinimalScroll) {
         LazyColumn(modifier = Modifier.padding(bottom = HINT_BAR_DP.dp),
-            contentPadding = PaddingValues(start = 16.dp, end = 20.dp, top = 20.dp, bottom = 24.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 20.dp, top = 20.dp, bottom = BOTTOM_PAD_DP.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             // danh sách video YouTube (kết quả tìm / video của kênh): ▶ Phát + 💾 Lưu
             fun androidx.compose.foundation.lazy.LazyListScope.ytList(list: List<JSONObject>, pfx: String, first: FocusRequester?) {

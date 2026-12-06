@@ -34,6 +34,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import kotlinx.coroutines.launch
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -150,6 +152,7 @@ private val cardBorder @Composable get() = CardDefaults.border(
     focusedBorder = Border(BorderStroke(3.dp, Color.White), shape = RoundedCornerShape(8.dp)))
 
 /** Thẻ video YouTube: ảnh 16:9 theo đúng khung của video, tên bên dưới. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun YtCard(c: Card, screen: String, onFocus: (Card) -> Unit = {}, modifier: Modifier = Modifier, restore: Boolean = true,
            fid: String = c.id, width: androidx.compose.ui.unit.Dp = 240.dp, big: Boolean = false,
@@ -158,15 +161,22 @@ fun YtCard(c: Card, screen: String, onFocus: (Card) -> Unit = {}, modifier: Modi
     // 1.9.1: onMenu = bảng thẻ (giữ OK / Menu / ⏯ – xem MenuKeys); selfFr để trả con trỏ về đúng thẻ khi đóng bảng;
     // left = đích của ◀ (thanh trái mục Video); thẻ ở mục Video ghi nhớ mình là "thẻ vừa rời" cho ▶ từ thanh trái
     val selfFr = remember { FocusRequester() }
+    // 1.9.2 (B6): thẻ lớn nhận con trỏ -> kéo CẢ khối (ảnh + tên + "kênh · thời gian") vào khung, không chỉ phần ảnh
+    val biv = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
+    val bivScope = androidx.compose.runtime.rememberCoroutineScope()
     // big = mục Video 1.9.0 (chữ lớn cho người xem ngồi xa); width = Dp.Unspecified -> theo khung cha (lưới 3 cột)
     // restore=false: trong danh sách cuộn dài (màn YouTube/trang kênh) không tự giành con trỏ khi thẻ hiện lại
     val focusMod = if (restore) Modifier.rememberFocus(screen, fid) { onFocus(c) }
         else Modifier.onFocusChanged { if (it.isFocused) onFocus(c) }
-    Column(modifier.width(width)) {
+    Column(modifier.width(width).then(if (big) Modifier.bringIntoViewRequester(biv) else Modifier)) {
         Card(onClick = { onClick(c) },
             modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).then(focusMod).focusRequester(selfFr)
                 .then(if (left != null) Modifier.focusProperties { this.left = left } else Modifier)
-                .onFocusChanged { if (it.isFocused && screen == "youtube") VideoNav.back = selfFr; onFocusChange?.invoke(c, it.isFocused) }
+                .onFocusChanged {
+                    if (it.isFocused && screen == "youtube") VideoNav.back = selfFr
+                    if (it.isFocused && big) bivScope.launch { kotlinx.coroutines.delay(30); try { biv.bringIntoView() } catch (_: Exception) {} }
+                    onFocusChange?.invoke(c, it.isFocused)
+                }
                 .then(if (onMenu != null) Modifier.onPreviewKeyEvent { e ->
                     val n = e.nativeKeyEvent
                     when (MenuKeys.onCard(n.action, n.keyCode, n.repeatCount, n.isLongPress)) {

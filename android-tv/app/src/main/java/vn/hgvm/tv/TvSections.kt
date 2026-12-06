@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.runtime.Composable
@@ -92,7 +94,15 @@ object VideoNav {
     val home = MutableStateFlow(0)
     /** 1.9.1 (mục 3): phần tử nội dung vừa có con trỏ (thẻ / chip / ô tìm) – ▶ từ thanh trái quay về đúng chỗ này. */
     @Volatile var back: FocusRequester? = null
+    /** 1.9.2: nội dung mục Video – MODE_HOME (Trang chủ/Tìm kiếm) / MODE_LATER (Xem sau) / MODE_WATCHED (Đã xem). */
+    val mode = MutableStateFlow(MODE_HOME)
+    /** Lệnh đã xử lý (màn Trang chủ Video tạo lại khi đổi mục thì không chạy lại lệnh cũ). */
+    @Volatile var searchHandled = 0
+    @Volatile var homeHandled = 0
 }
+
+/** Lệnh mới (chưa xử lý) -> true và ghi nhận đã xử lý. */
+fun takeSignal(value: Int, handled: Int): Boolean = value > handled
 
 /** 1.9.1 (mục 2): đích của ◀ từ thẻ đầu hàng / cột đầu lưới = mục "Trang chủ" của thanh trái. */
 val LocalRail = staticCompositionLocalOf<FocusRequester?> { null }
@@ -152,17 +162,27 @@ private val RailBg = Color(0xFF101010)
  * lần 2 (con trỏ đang ở thanh trái) hỏi "Ở lại / Về mục Phim / Thoát ứng dụng". Nút "Phim" luôn ở thanh trái.
  */
 @Composable
-fun VideoShell(nav: Nav, content: @Composable () -> Unit) {
+fun VideoShell(nav: Nav, playLib: (String, String?, Double?, String) -> Unit, content: @Composable () -> Unit) {
     var railFocused by remember { mutableStateOf(false) }
     var asking by remember { mutableStateOf(false) }
     val homeFr = remember { FocusRequester() }
     val ctx = LocalContext.current
+    val mode by VideoNav.mode.collectAsState()
     BackHandler(enabled = nav.stack.size == 1 && !asking) {
-        if (railFocused) asking = true else try { homeFr.requestFocus() } catch (_: Exception) { asking = true }
+        when (backAction(mode, railFocused)) {
+            "home" -> { VideoNav.mode.value = MODE_HOME; try { homeFr.requestFocus() } catch (_: Exception) {} }   // Xem sau/Đã xem -> Trang chủ
+            "rail" -> try { homeFr.requestFocus() } catch (_: Exception) { asking = true }
+            else -> asking = true
+        }
     }
     Box(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize().padding(start = RAIL_COLLAPSED.dp)) {
-            CompositionLocalProvider(LocalRail provides homeFr) { content() }
+            CompositionLocalProvider(LocalRail provides homeFr) {
+                when (mode) {
+                    MODE_LATER, MODE_WATCHED -> VideoListScreen(mode, nav, playLib)
+                    else -> content()
+                }
+            }
         }
         val open = railFocused
         Column(Modifier.width((if (open) RAIL_EXPANDED else RAIL_COLLAPSED).dp).fillMaxHeight()
@@ -170,10 +190,13 @@ fun VideoShell(nav: Nav, content: @Composable () -> Unit) {
             .onFocusChanged { railFocused = it.hasFocus }
             // ▶ từ thanh trái -> về đúng thẻ / chip vừa rời (mục 3)
             .onPreviewKeyEvent { e -> e.type == KeyEventType.KeyDown && e.key == Key.DirectionRight && focusBack() },
-            verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            RailItem(Icons.Default.Home, "Trang chủ", open, Modifier.focusRequester(homeFr)) { VideoNav.home.value++ }
-            RailItem(Icons.Default.Search, "Tìm kiếm", open) { VideoNav.search.value++ }
-            Spacer(Modifier.padding(top = 22.dp))
+            verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            RailItem(Icons.Default.Home, "Trang chủ", open, Modifier.focusRequester(homeFr), mode == MODE_HOME) {
+                VideoNav.mode.value = MODE_HOME; VideoNav.home.value++ }
+            RailItem(Icons.Default.Search, "Tìm kiếm", open) { VideoNav.mode.value = MODE_HOME; VideoNav.search.value++ }
+            RailItem(Icons.Default.Star, "Xem sau", open, selected = mode == MODE_LATER) { VideoNav.mode.value = MODE_LATER }
+            RailItem(Icons.Default.CheckCircle, "Đã xem", open, selected = mode == MODE_WATCHED) { VideoNav.mode.value = MODE_WATCHED }
+            Spacer(Modifier.padding(top = 10.dp))
             RailItem(Icons.Default.ArrowBack, "Phim", open) { nav.switchTo(AppSection.Phim) }
         }
         if (asking) ExitDialog(onStay = { asking = false; try { homeFr.requestFocus() } catch (_: Exception) {} },
@@ -182,11 +205,19 @@ fun VideoShell(nav: Nav, content: @Composable () -> Unit) {
     }
 }
 
+/** Back ở màn gốc mục Video: "home" (đang ở Xem sau/Đã xem -> về Trang chủ), "rail" (con trỏ về thanh trái), "ask" (hỏi thoát). */
+fun backAction(mode: String, railFocused: Boolean): String = when {
+    mode != MODE_HOME -> "home"
+    railFocused -> "ask"
+    else -> "rail"
+}
+
 /** Mục thanh trái: thu gọn = biểu tượng + chữ nhỏ bên dưới (vẫn đọc được "Phim"); mở rộng = biểu tượng + chữ 22 sp. */
 @Composable
-private fun RailItem(icon: ImageVector, text: String, open: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun RailItem(icon: ImageVector, text: String, open: Boolean, modifier: Modifier = Modifier, selected: Boolean = false,
+                     onClick: () -> Unit) {
     Button(onClick = onClick, modifier = modifier.fillMaxWidth(), shape = ButtonDefaults.shape(RoundedCornerShape(12.dp)),
-        colors = ButtonDefaults.colors(containerColor = Color.Transparent, contentColor = Color.White,
+        colors = ButtonDefaults.colors(containerColor = if (selected) Color(0xFF333333) else Color.Transparent, contentColor = Color.White,
             focusedContainerColor = Color.White, focusedContentColor = Color.Black),
         contentPadding = PaddingValues(horizontal = if (open) 14.dp else 2.dp, vertical = if (open) 12.dp else 8.dp)) {
         if (open) {
@@ -250,7 +281,7 @@ fun VideoMenu(c: Card, nav: Nav, onPlay: (Card) -> Unit, onDismiss: () -> Unit) 
 }
 
 /** Dòng gợi ý ở dải chân màn RIÊNG (không đè lên thẻ – mục 6), ghi rõ cả hai cách mở bảng (mục 8d). */
-const val HINT = "Giữ OK hoặc bấm Menu / ⏯: Xem sau · Mở kênh"
+const val HINT = "Giữ OK: Xem sau · Mở kênh"   // 1.9.2: XGIMI không có phím Menu/⏯ (mã vẫn nhận nếu có)
 const val HINT_BAR_DP = 36
 
 @Composable

@@ -590,20 +590,34 @@ class PlayerActivity : AppCompatActivity() {
         return super.dispatchKeyEvent(event)
     }
 
-    private fun releasePlayer(sendStop: Boolean) {
+    /** true = đã gửi /stop (luồng nền sẽ báo tải lại "Xem tiếp"). */
+    private fun releasePlayer(sendStop: Boolean): Boolean {
         progressJob?.cancel()
-        val p = player ?: return
+        val p = player ?: return false
         val pos = p.currentPosition / 1000.0
         val id = sid
         p.release()
         player = null
-        // 1.9.1 (mục 5): onStop của trình phát chạy SAU onResume của màn chính -> tải lại "Xem tiếp" khi máy chủ đã lưu vị trí cuối
-        if (sendStop && id != null) thread { App.api.postQuiet("/tv/s/$id/stop", JSONObject().put("pos", pos)); Refresh.bump() }
+        // 1.9.2 (B8): CHỜ /stop trả về rồi mới tải lại "Xem tiếp", thêm một lần sau 1,5 s (xem StopSync)
+        if (sendStop && id != null) {
+            thread {
+                App.api.postQuiet("/tv/s/$id/stop", JSONObject().put("pos", pos))
+                StopSync.stopDone(); Refresh.bump()
+                Thread.sleep(StopSync.AFTER_MS); Refresh.bump()
+            }
+            return true
+        }
+        return false
+    }
+
+    override fun onPause() {
+        super.onPause()
+        if (isFinishing) StopSync.playerLeaving(android.os.SystemClock.elapsedRealtime())   // B8: màn chính chờ /stop
     }
 
     override fun onStop() {
         super.onStop()
-        releasePlayer(sendStop = true)
+        if (!releasePlayer(sendStop = true)) { StopSync.stopDone(); Refresh.bump() }   // không có /stop để chờ
         Remote.push(JSONObject())
         finish()
     }

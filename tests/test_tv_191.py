@@ -25,7 +25,7 @@ def _src(name):
 
 def test_version_191():
     g = (ROOT / "android-tv/app/build.gradle.kts").read_text(encoding="utf-8")
-    assert "versionCode = 47" in g and 'versionName = "1.9.1"' in g
+    assert re.search(r"versionCode = (4[7-9]|[5-9][0-9])\b", g)   # 1.9.1 (47); 1.9.2 (48) – test_tv_192
     assert 'applicationId = "vn.hgvm.tv"' in g
 
 
@@ -233,7 +233,7 @@ def test_menu_not_closed_by_focus_change():
 
 def test_hint_mentions_both_ways():
     t = _src("TvSections.kt")
-    assert 'const val HINT = "Giữ OK hoặc bấm Menu / ⏯: Xem sau · Mở kênh"' in t
+    assert 'const val HINT = "Giữ OK: Xem sau · Mở kênh"' in t   # 1.9.2: XGIMI không có Menu/⏯
 
 
 # ---------------- (1) đóng bảng -> về đúng thẻ ----------------
@@ -265,7 +265,7 @@ def test_left_from_first_card_goes_to_rail():
     assert "left = if (ci == 0) rail else null" in y       # cột đầu lưới
     assert "val rail = LocalRail.current" in y
     t = _src("TvSections.kt")
-    assert "CompositionLocalProvider(LocalRail provides homeFr) { content() }" in t
+    assert "CompositionLocalProvider(LocalRail provides homeFr) {" in t
     assert "Modifier.focusProperties { this.left = left }" in _src("Ui.kt")
 
 
@@ -306,7 +306,7 @@ def test_rail_labels_not_clipped():
 
 def test_refresh_after_player_stop():
     p = _src("PlayerActivity.kt")
-    assert 'App.api.postQuiet("/tv/s/$id/stop", JSONObject().put("pos", pos)); Refresh.bump()' in p
+    assert 'App.api.postQuiet("/tv/s/$id/stop", JSONObject().put("pos", pos))' in p and "StopSync.stopDone(); Refresh.bump()" in p
     s = _src("Screens.kt")
     assert "fun bump() { v.update { it + 1 } }" in s           # an toàn khi gọi từ luồng nền
     y = _src("YouTube.kt")

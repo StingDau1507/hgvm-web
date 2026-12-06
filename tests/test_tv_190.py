@@ -186,8 +186,8 @@ def test_sections_and_nav():
     m = _src("MainActivity.kt")
     assert "val stack = mutableStateListOf<Screen>(section.root())" in m
     assert "fun home() { FocusMemory.arm(); stack.clear(); stack.add(section.root()) }" in m
-    assert "fun switchTo(s: AppSection) { SectionState.save(s); section = s; home() }" in m
-    assert "Screen.YouTube -> VideoShell(nav) { YouTubeScreen(" in m
+    assert "fun switchTo(s: AppSection) { SectionState.save(s); section = s; VideoNav.mode.value = MODE_HOME; home() }" in m
+    assert "Screen.YouTube -> VideoShell(nav, ::play) { YouTubeScreen(" in m
 
 
 def _section(saved):
@@ -252,7 +252,7 @@ def test_long_press_menu_and_hint():
     for s_ in ('"▶  Phát"', '"✓  Bỏ khỏi Xem sau" else "+  Thêm vào Xem sau"', '"Mở kênh: $ch"'):
         assert s_ in t, s_
     assert 'App.api.post("/api/watchlist/${c.id}")' in t and 'App.api.delete("/api/watchlist/${c.id}")' in t
-    assert 'const val HINT = "Giữ OK hoặc bấm Menu / ⏯: Xem sau · Mở kênh"' in t
+    assert 'const val HINT = "Giữ OK: Xem sau · Mở kênh"' in t
     assert "BackHandler { onDismiss() }" in t and "focusRequester(playFr)" in t
     y = _src("YouTube.kt")
     assert y.count("({ _: Card, fr: FocusRequester -> menu = MenuReq(c, open, fr) })") == 2
@@ -303,7 +303,7 @@ def test_back_always_has_way_out():
     t = _src("TvSections.kt")
     # màn gốc mục Video: Back lần 1 -> thanh trái, lần 2 -> hộp hỏi
     assert "BackHandler(enabled = nav.stack.size == 1 && !asking)" in t
-    assert "if (railFocused) asking = true else try { homeFr.requestFocus() } catch (_: Exception) { asking = true }" in t
+    assert 'when (backAction(mode, railFocused)) {' in t and '"rail" -> try { homeFr.requestFocus() } catch (_: Exception) { asking = true }' in t
     # hộp hỏi: Ở lại (mặc định) / Về mục Phim / Thoát; Back trong hộp = Ở lại
     for label in ('"Ở lại"', '"Về mục Phim"', '"Thoát ứng dụng"'):
         assert "DialogButton(" + label in t

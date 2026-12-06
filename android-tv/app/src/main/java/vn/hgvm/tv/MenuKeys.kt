@@ -39,6 +39,8 @@ object KeyGate {
     @Volatile var held: Int = -1
         private set
     @Volatile private var since = 0L
+    /** Lần bấm phím gần nhất của người xem (uptime ms) – màn Video chỉ tự đặt con trỏ khi người xem chưa bấm gì. */
+    @Volatile var lastUserKey = 0L
     const val MAX_HOLD_MS = 15_000L   // an toàn: mất UP (đổi app giữa chừng…) -> tự mở cổng
 
     fun hold(keyCode: Int, now: Long) { held = keyCode; since = now }

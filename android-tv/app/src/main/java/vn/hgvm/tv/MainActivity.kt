@@ -2,6 +2,8 @@ package vn.hgvm.tv
 
 import android.content.Intent
 import android.os.Bundle
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -47,14 +49,16 @@ class Nav {
     fun back() { if (stack.size > 1) { FocusMemory.arm(); stack.removeAt(stack.lastIndex) } }
     fun home() { FocusMemory.arm(); stack.clear(); stack.add(section.root()) }
     /** Đổi mục Phim / Video: nhớ lựa chọn, về màn gốc của mục. */
-    fun switchTo(s: AppSection) { SectionState.save(s); section = s; home() }
+    fun switchTo(s: AppSection) { SectionState.save(s); section = s; VideoNav.mode.value = MODE_HOME; home() }
 }
 
 class MainActivity : ComponentActivity() {
     private val nav = Nav()
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
+        // 1.9.2 (B1): KHÔNG khôi phục trạng thái giao diện lưu từ phiên trước (sau cài đè, Android tạo lại Activity với bundle
+        // của bản cũ -> con trỏ ở "Tìm kiếm", danh sách cuộn xuống "Yêu cầu lưu"). Mở app luôn từ đầu, con trỏ ở thẻ đầu.
+        super.onCreate(null)
         OpenTitle.go = { nav.go(Screen.Detail(it)) }   // video YouTube đã thành tập phim bộ -> trang phim bộ
         setContent { HgvmTheme { Root() } }
     }
@@ -75,6 +79,7 @@ class MainActivity : ComponentActivity() {
 
     /** 1.9.1 (mục 8): cổng giữ phím chạy TRƯỚC mọi màn hình – nuốt DOWN lặp / UP của lần giữ đã mở bảng thẻ. */
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        if (event.action == android.view.KeyEvent.ACTION_DOWN) KeyGate.lastUserKey = event.eventTime   // B1: người xem đã bấm phím
         if (KeyGate.swallow(event.action, event.keyCode, event.eventTime)) return true
         return super.dispatchKeyEvent(event)
     }
@@ -82,7 +87,13 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         FocusMemory.arm()   // quay về từ trình phát: đưa con trỏ về thẻ vừa chọn (1 lần)
-        Refresh.bump() // quay về từ trình phát -> tải lại "Xem tiếp", tiến độ tập
+        // 1.9.2 (B8): vừa thoát trình phát -> KHÔNG tải lại ngay (trùng lúc /stop); trình phát báo khi /stop xong.
+        // Dự phòng: sau FALLBACK_MS vẫn chưa có tin thì tự tải lại.
+        if (StopSync.reloadOnResume(android.os.SystemClock.elapsedRealtime())) Refresh.bump()
+        else lifecycleScope.launch {
+            kotlinx.coroutines.delay(StopSync.FALLBACK_MS)
+            if (StopSync.pending) { StopSync.stopDone(); Refresh.bump() }
+        }
     }
 
     @Composable
@@ -120,7 +131,7 @@ class MainActivity : ComponentActivity() {
                         is Screen.Requests -> RequestsScreen(nav, top.q)
                         Screen.Settings -> SettingsScreen(nav)
                         Screen.Profiles -> ProfilePickScreen(nav) { nav.back() }
-                        Screen.YouTube -> VideoShell(nav) { YouTubeScreen(nav, ::playYt, ::play) }
+                        Screen.YouTube -> VideoShell(nav, ::play) { YouTubeScreen(nav, ::playYt, ::play) }
                         is Screen.YtChannel -> YtChannelScreen(top.name, nav, ::playYt, ::play)
                         is Screen.YtPlaylist -> YtPlaylistScreen(top.id, top.title, top.channel, ::playYt, ::play)
                     }
