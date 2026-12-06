@@ -390,6 +390,12 @@ fun SearchScreen(nav: Nav) {
         searching = false
     }
     LaunchedEffect(Unit) { if (q.isEmpty()) try { fr.requestFocus() } catch (_: Exception) {} }
+    // 1.9.3: câu nói (nút 🎤 / phím giọng nói) -> điền ô và tìm
+    val voiceHeard by VoiceSearch.heard.collectAsState()
+    LaunchedEffect(voiceHeard) {
+        val h = voiceHeard ?: return@LaunchedEffect
+        if (h.first > VoiceSearch.phimHandled) { VoiceSearch.phimHandled = h.first; q = h.second }
+    }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.padding(start = 48.dp, top = 24.dp, end = 48.dp, bottom = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Tìm kiếm", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.padding(end = 24.dp))
@@ -397,7 +403,8 @@ fun SearchScreen(nav: Nav) {
             Box(Modifier.width(520.dp).background(if (tfFocus) Color(0xFF444444) else Color(0xFF2A2A2A), RoundedCornerShape(8.dp))) {
                 BasicTextField(value = q, onValueChange = { q = it }, singleLine = true,
                     textStyle = TextStyle(color = Color.White, fontSize = 20.sp), cursorBrush = SolidColor(Color.White),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search, showKeyboardOnFocus = true),
+                    // 1.9.3: bàn phím chỉ bật khi bấm OK vào ô (không che màn hình / không chen lúc đang nghe giọng nói)
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search, showKeyboardOnFocus = false),
                     // nút Tìm trên bàn phím ảo: ẩn bàn phím, xuống kết quả
                     keyboardActions = KeyboardActions(onSearch = { kb?.hide(); if (items.isNotEmpty()) try { firstFr.requestFocus() } catch (_: Exception) {} }),
                     modifier = Modifier.fillMaxWidth().padding(14.dp).focusRequester(fr)
@@ -410,12 +417,14 @@ fun SearchScreen(nav: Nav) {
                                 else -> false
                             }
                         }
-                        .onFocusChanged { tfFocus = it.isFocused },
+                        .onFocusChanged { tfFocus = it.isFocused }
+                        .okShowsKeyboard(kb),
                     decorationBox = { inner ->
                         if (q.isEmpty()) Text("Tên phim (tiếng Việt hoặc tiếng Anh)…", color = Color.Gray, fontSize = 20.sp)
                         inner()
                     })
             }
+            MicButton()
             if (searching) Text("  Đang tìm…", color = Color.Gray)
         }
         if (q.isNotBlank() && items.isEmpty() && !searching) {

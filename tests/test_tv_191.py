@@ -329,7 +329,7 @@ def test_refresh_order_semantics():
 
 def test_hint_bar_reserved():
     y = _src("YouTube.kt")
-    assert "LazyColumn(modifier = Modifier.padding(bottom = HINT_BAR_DP.dp)" in y
+    assert "LazyColumn(state = listState, modifier = Modifier.padding(bottom = HINT_BAR_DP.dp)" in y
     assert "Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(HINT_BAR_DP.dp)" in y
     assert "const val HINT_BAR_DP = 36" in _src("TvSections.kt")
     assert "padding(bottom = 14.dp))" not in y                 # không còn lớp gợi ý nổi đè lên lưới

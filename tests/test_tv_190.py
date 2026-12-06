@@ -238,12 +238,12 @@ def test_search_not_autofocused():
     assert 'if (FocusMemory.last["youtube"] == null) { delay(50); try { fr.requestFocus()' not in y
     assert 'LaunchedEffect(Unit) { if (FocusMemory.last["youtube"] == null) focusFirst() }' in y
     assert "if (showSearch || q.isNotBlank()) Row(" in y
-    assert "showSearch = true; delay(80); try { fr.requestFocus()" in y
+    assert "showSearch = true\n            openSearchField(listState, { fieldFocused }) { fr.requestFocus() }" in y   # 1.9.3
     # thẻ đầu: Xem tiếp nếu có, không thì lưới
     assert "if (cont.isNotEmpty() && cat == \"\") contFr.requestFocus() else libFr.requestFocus()" in y
     assert "Modifier.focusRequester(contFr)" in y
     # "Trang chủ" ở thanh trái: đóng ô tìm, ẩn bàn phím, về Tất cả
-    assert 'kb?.hide(); showSearch = false; q = ""; cat = ""; focusFirst()' in y
+    assert 'kb?.hide(); showSearch = false; searchOwnsFocus = false; q = ""; cat = ""; focusFirst()' in y
 
 
 def test_long_press_menu_and_hint():

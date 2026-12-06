@@ -40,3 +40,158 @@ def test_empty_list_text_clear_of_expanded_rail():
     assert col + 16 + (exp - col) >= exp
     # vẫn đọc được trên khung 960 dp: còn ≥ 600 dp cho câu
     assert 960 - (exp + 16) - 20 >= 600
+
+
+# ---------------- (1)(2) "Tìm kiếm" ở thanh trái phải luôn hiện ô tìm ----------------
+
+def test_search_field_open_source():
+    y = _src("YouTube.kt")
+    assert "val listState = androidx.compose.foundation.lazy.rememberLazyListState()" in y
+    assert "LazyColumn(state = listState," in y
+    assert "searchOwnsFocus = true; showSearch = true\n            openSearchField(listState, { fieldFocused }) { fr.requestFocus() }" in y
+    assert ".onFocusChanged { tfFocus = it.isFocused; fieldFocused = it.isFocused }" in y
+    # focusFirst (mở màn / chó canh) không giành con trỏ khỏi ô tìm
+    assert "if (searchOwnsFocus) return" in y
+    # bàn phím không tự bật; OK vào ô mới bật
+    assert "showKeyboardOnFocus = false" in y and "showKeyboardOnFocus = true" not in y
+    assert ".okShowsKeyboard(kb)" in y
+    v = _src("VoiceSearch.kt")
+    assert "if (list.firstVisibleItemIndex != 0 || list.firstVisibleItemScrollOffset != 0) list.scrollToItem(0)" in v
+    assert "if (focused()) return true" in v and "const val SEARCH_TRIES = 12" in v
+    assert "e.type == KeyEventType.KeyUp && (e.key == Key.DirectionCenter" in v and "kb?.show()" in v
+
+
+class Screen:
+    """Mô phỏng Trang chủ Video: danh sách lười (ô tìm = mục 0), con trỏ, focusFirst."""
+    ROWS_VISIBLE = 3
+
+    def __init__(self, fresh_scroll=0):
+        self.first_visible = fresh_scroll
+        self.show_search = False
+        self.focus = "card0"
+        self.keyboard = False
+        self.search_owns = False
+
+    def composed(self, idx):
+        return self.first_visible <= idx < self.first_visible + self.ROWS_VISIBLE
+
+    def down(self, n):
+        for _ in range(n):
+            self.first_visible += 1
+            self.focus = f"card{self.first_visible}"
+
+    def left_to_rail(self):
+        self.focus = "rail"
+
+    def request_field(self):
+        if self.show_search and self.composed(0):
+            self.focus = "field"          # showKeyboardOnFocus = false -> bàn phím KHÔNG bật
+
+    def search_old(self):                 # 1.9.2: một lần requestFocus sau 80 ms
+        self.show_search = True
+        self.request_field()
+
+    def search_new(self):                 # 1.9.3: openSearchField
+        self.search_owns = True
+        self.show_search = True
+        for _ in range(12):
+            if self.first_visible != 0:
+                self.first_visible = 0
+            self.request_field()
+            if self.focus == "field":
+                return True
+        return False
+
+    def focus_first(self):
+        if not self.search_owns:
+            self.focus = "card0"
+
+    def ok(self):
+        if self.focus == "field":
+            self.keyboard = True
+
+
+def test_repro_old_search_fails_after_scrolling():
+    s = Screen()
+    s.down(4)
+    s.left_to_rail()
+    s.search_old()
+    assert s.focus == "rail" and not s.composed(0)        # ô tìm không thấy, con trỏ kẹt ở thanh trái (lỗi 1.9.2)
+
+
+def test_repro_old_works_from_watched():
+    s = Screen(fresh_scroll=0)                              # từ "Đã xem": màn dựng lại, chưa cuộn
+    s.left_to_rail()
+    s.search_old()
+    assert s.focus == "field"                               # vì sao "Đã xem" đúng
+
+
+def test_new_search_from_any_position():
+    for n in (0, 1, 3, 8, 20):
+        s = Screen()
+        s.down(n)
+        s.left_to_rail()
+        assert s.search_new()
+        assert s.focus == "field" and s.first_visible == 0 and s.composed(0)
+        assert s.keyboard is False                          # bàn phím chưa bật
+        s.focus_first()                                     # dữ liệu về muộn / chó canh: không giành
+        assert s.focus == "field"
+        s.ok()
+        assert s.keyboard is True                           # bấm OK mới bật
+
+
+# ---------------- (3) giọng nói ----------------
+
+def test_voice_source():
+    v = _src("VoiceSearch.kt")
+    assert "KeyEvent.KEYCODE_SEARCH, KeyEvent.KEYCODE_VOICE_ASSIST, KeyEvent.KEYCODE_ASSIST" in v
+    assert 'const val LANG = "vi-VN"' in v
+    m = _src("MainActivity.kt")
+    assert 'android.util.Log.i("HGVMKEY", "down code=${event.keyCode} scan=${event.scanCode}' in m
+    assert 'when (voiceKeyAction(event.action, event.keyCode, event.repeatCount)) {' in m
+    assert "override fun onSearchRequested(): Boolean { onVoiceKey(); return true }" in m
+    assert "android.speech.SpeechRecognizer.isRecognitionAvailable(this)" in m
+    assert "micPerm.launch(android.Manifest.permission.RECORD_AUDIO)" in m
+    assert "voiceIntent.launch(speechIntent())" in m                 # dự phòng: màn nhận giọng nói của hệ thống
+    assert ".putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, VoiceSearch.LANG)" in m
+    # KeyGate chạy trước, phím giọng nói sau – giữ OK vẫn như 1.9.1
+    assert m.index("KeyGate.swallow(event.action") < m.index("voiceKeyAction(event.action")
+    man = (ROOT / "android-tv/app/src/main/AndroidManifest.xml").read_text(encoding="utf-8")
+    assert 'android.permission.RECORD_AUDIO' in man and 'android.hardware.microphone" android:required="false"' in man
+    assert '<action android:name="android.speech.RecognitionService" />' in man
+    # 🎤 ở cả hai ô tìm; câu nói điền ô
+    assert "MicButton()" in _src("YouTube.kt") and "MicButton()" in _src("Screens.kt")
+    assert "q = h.second" in _src("YouTube.kt") and "q = h.second" in _src("Screens.kt")
+    assert "showKeyboardOnFocus = true" not in _src("Screens.kt")
+
+
+KEYS = {"SEARCH": 84, "VOICE_ASSIST": 231, "ASSIST": 219, "DPAD_CENTER": 23}
+
+
+def voice_action(action, code, repeat):
+    if code not in (84, 231, 219):
+        return "pass"
+    return "voice" if action == "down" and repeat == 0 else "consume"
+
+
+def test_voice_key_semantics():
+    assert voice_action("down", 84, 0) == "voice"
+    assert voice_action("down", 231, 0) == "voice"
+    assert voice_action("down", 84, 3) == "consume"          # giữ phím: không mở lại
+    assert voice_action("up", 84, 0) == "consume"            # UP không lọt ra hệ thống
+    assert voice_action("down", 23, 0) == "pass"             # OK không đổi
+
+
+def test_voice_delivers_only_new():
+    heard, handled = None, 0
+    def deliver(t):
+        nonlocal heard
+        t = t.strip()
+        if t:
+            heard = ((heard[0] if heard else 0) + 1, t)
+    deliver("  ")
+    assert heard is None
+    deliver("sơn tùng")
+    assert heard == (1, "sơn tùng") and heard[0] > handled
+    handled = heard[0]
+    assert not heard[0] > handled                               # màn tạo lại không điền lại câu cũ

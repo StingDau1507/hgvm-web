@@ -60,6 +60,7 @@ class MainActivity : ComponentActivity() {
         // của bản cũ -> con trỏ ở "Tìm kiếm", danh sách cuộn xuống "Yêu cầu lưu"). Mở app luôn từ đầu, con trỏ ở thẻ đầu.
         super.onCreate(null)
         OpenTitle.go = { nav.go(Screen.Detail(it)) }   // video YouTube đã thành tập phim bộ -> trang phim bộ
+        VoiceSearch.starter = { startVoice() }
         setContent { HgvmTheme { Root() } }
     }
 
@@ -79,9 +80,101 @@ class MainActivity : ComponentActivity() {
 
     /** 1.9.1 (mục 8): cổng giữ phím chạy TRƯỚC mọi màn hình – nuốt DOWN lặp / UP của lần giữ đã mở bảng thẻ. */
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
-        if (event.action == android.view.KeyEvent.ACTION_DOWN) KeyGate.lastUserKey = event.eventTime   // B1: người xem đã bấm phím
+        if (event.action == android.view.KeyEvent.ACTION_DOWN) {
+            KeyGate.lastUserKey = event.eventTime   // B1: người xem đã bấm phím
+            // 1.9.3: đo phím điều khiển thật (chỉ mã phím, không dữ liệu cá nhân): adb logcat -s HGVMKEY
+            android.util.Log.i("HGVMKEY", "down code=${event.keyCode} scan=${event.scanCode} repeat=${event.repeatCount} src=${event.source}")
+        }
         if (KeyGate.swallow(event.action, event.keyCode, event.eventTime)) return true
+        when (voiceKeyAction(event.action, event.keyCode, event.repeatCount)) {
+            "voice" -> { onVoiceKey(); return true }
+            "consume" -> return true
+        }
         return super.dispatchKeyEvent(event)
+    }
+
+    /** Phím tìm kiếm (KEYCODE_SEARCH) không qua dispatchKeyEvent (vd. gọi từ hệ thống) -> tìm của app, không tìm chung. */
+    override fun onSearchRequested(): Boolean { onVoiceKey(); return true }
+
+    /** 1.9.3: phím giọng nói / tìm kiếm -> ô tìm của MỤC HIỆN TẠI + nghe. */
+    private fun onVoiceKey() {
+        if (nav.section == AppSection.Video) {
+            if (nav.stack.size > 1 || VideoNav.mode.value != MODE_HOME) nav.switchTo(AppSection.Video)
+            VoiceSearch.wantVoice = true
+            VideoNav.search.value++                 // màn Video mở ô tìm, xong thì gọi VoiceSearch.start()
+        } else {
+            if (nav.stack.lastOrNull() != Screen.Search) nav.go(Screen.Search)
+            startVoice()
+        }
+    }
+
+    // ---------- nhận giọng nói (1.9.3) ----------
+    private var recognizer: android.speech.SpeechRecognizer? = null
+    private val micPerm = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) listenRecognizer() else listenIntent()
+    }
+    private val voiceIntent = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { r ->
+        VoiceSearch.listening.value = false
+        r.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.let { VoiceSearch.deliver(it) }
+    }
+
+    private fun speechIntent() = Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+        .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+        .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, VoiceSearch.LANG)
+        .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, VoiceSearch.LANG)
+        .putExtra(android.speech.RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+        .putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "Nói tên phim, bài hát, ca sĩ…")
+
+    fun startVoice() {
+        if (VoiceSearch.listening.value) { recognizer?.stopListening(); return }   // bấm lần nữa = thôi nghe
+        if (android.speech.SpeechRecognizer.isRecognitionAvailable(this)) {
+            if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) listenRecognizer()
+            else micPerm.launch(android.Manifest.permission.RECORD_AUDIO)
+        } else listenIntent()
+    }
+
+    private fun listenRecognizer() {
+        recognizer?.destroy()
+        val sr = android.speech.SpeechRecognizer.createSpeechRecognizer(this)
+        recognizer = sr
+        sr.setRecognitionListener(object : android.speech.RecognitionListener {
+            override fun onReadyForSpeech(p: Bundle?) { VoiceSearch.listening.value = true; say("🎤 Hãy nói…") }
+            override fun onBeginningOfSpeech() {}
+            override fun onRmsChanged(v: Float) {}
+            override fun onBufferReceived(b: ByteArray?) {}
+            override fun onEndOfSpeech() {}
+            override fun onPartialResults(p: Bundle?) {}
+            override fun onEvent(t: Int, p: Bundle?) {}
+            override fun onResults(r: Bundle?) {
+                VoiceSearch.listening.value = false
+                val t = r?.getStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
+                if (t.isNullOrBlank()) say("Không nghe rõ, thử lại") else VoiceSearch.deliver(t)
+                sr.destroy(); if (recognizer === sr) recognizer = null
+            }
+            override fun onError(e: Int) {
+                VoiceSearch.listening.value = false
+                sr.destroy(); if (recognizer === sr) recognizer = null
+                android.util.Log.i("HGVMKEY", "voice error=$e")
+                when (e) {
+                    android.speech.SpeechRecognizer.ERROR_NO_MATCH, android.speech.SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> say("Không nghe rõ, thử lại")
+                    android.speech.SpeechRecognizer.ERROR_NETWORK, android.speech.SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> say("Nhận giọng nói cần mạng (lỗi $e)")
+                    else -> listenIntent()   // dịch vụ không cho dùng trực tiếp -> màn nhận giọng nói của hệ thống
+                }
+            }
+        })
+        try { sr.startListening(speechIntent()) } catch (_: Exception) { listenIntent() }
+    }
+
+    private fun listenIntent() {
+        try { VoiceSearch.listening.value = true; voiceIntent.launch(speechIntent()) }
+        catch (_: android.content.ActivityNotFoundException) { VoiceSearch.listening.value = false; say("TV không có dịch vụ nhận giọng nói") }
+    }
+
+    private fun say(t: String) = android.widget.Toast.makeText(this, t, android.widget.Toast.LENGTH_SHORT).show()
+
+    override fun onStop() {
+        super.onStop()
+        recognizer?.destroy(); recognizer = null; VoiceSearch.listening.value = false
     }
 
     override fun onResume() {
