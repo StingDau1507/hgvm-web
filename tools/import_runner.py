@@ -1148,7 +1148,7 @@ class YtFetcher:
         """Nhận việc qua API đầu não (GĐ B). Phần tải (_run) giữ nguyên; chỉ đổi đường nhận việc/báo kết quả:
         đang tải -> heartbeat (409 = bị huỷ/mất việc -> dừng yt-dlp); xong -> complete(path); lỗi -> fail;
         bị chặn bot (trả về hàng đợi) -> release (không tính lần thử, chờ hết giờ nghỉ)."""
-        from hgvm_worker import WorkerError
+        from hgvm_worker import JobGone, WorkerError
         if not self.a.media_root:
             return
         c = self.api
@@ -1169,12 +1169,18 @@ class YtFetcher:
                         self.api_jobs.pop(jid, None)
                     continue
                 st = js.get("status")
-                if st == "done":
-                    c.complete(api_id, {"path": js.get("path")})
-                elif st == "error":
-                    c.fail(api_id, js.get("error") or "Lỗi tải", retry=False)
-                elif st == "queued":   # chặn bot: nghỉ tới khi luồng sớm nhất hết nghỉ
-                    c.release(api_id, delay=max(0, min(s.pause_until for s in self.slots) - time.time()))
+                try:
+                    if st == "done":
+                        c.complete(api_id, {"path": js.get("path")})
+                    elif st == "error":
+                        c.fail(api_id, js.get("error") or "Lỗi tải", retry=False)
+                    elif st == "queued":   # chặn bot: nghỉ tới khi luồng sớm nhất hết nghỉ
+                        c.release(api_id, delay=max(0, min(s.pause_until for s in self.slots) - time.time()))
+                except JobGone as e:   # 5g: đầu não đã chốt việc (vd đã nhận lần gửi trước bị timeout) -> bỏ, không gửi lại mãi
+                    print(f"[yt] việc {api_id}: đầu não đã chốt ({str(e)[:120]}) -> bỏ khỏi danh sách", file=sys.stderr, flush=True)
+                except WorkerError as e:   # lỗi HTTP khác của riêng việc này: giữ lại thử vòng sau, KHÔNG chặn các việc khác
+                    print(f"[yt] việc {api_id}: báo kết quả lỗi ({str(e)[:120]}) -> thử lại vòng sau", file=sys.stderr, flush=True)
+                    continue
                 self.api_jobs.pop(jid, None)
                 self.jobs.pop(jid, None)
             for s in self.slots:
@@ -1190,7 +1196,10 @@ class YtFetcher:
                             break
                         j = self.parse_job(job.get("payload") or {})
                         if not j:
-                            c.fail(job["id"], "dữ liệu việc không hợp lệ", retry=False)
+                            try:
+                                c.fail(job["id"], "dữ liệu việc không hợp lệ", retry=False)
+                            except JobGone:
+                                pass
                             continue
                         self.api_jobs[j["id"]] = job["id"]
                         with self.lock:

@@ -24,6 +24,12 @@ class WorkerError(RuntimeError):
     pass
 
 
+class JobGone(WorkerError):
+    """409/404 khi báo kết quả: đầu não đã chốt việc (đã nhận lần gửi trước mà ta không nhận được trả lời, hết lease, bị huỷ,
+    hoặc việc không còn). Gửi lại vô ích -> người gọi bỏ việc khỏi danh sách đang giữ (5g, 06/12/2026: job 234 kẹt 2.076 lần)."""
+    pass
+
+
 class WorkerClient:
     def __init__(self, base, token=None, caps=None, timeout=20):
         self.base = base.rstrip("/")
@@ -88,14 +94,23 @@ class WorkerClient:
             raise WorkerError(f"heartbeat: HTTP {st}")
         return True
 
+    def _final(self, path, data):
+        """Báo kết quả cuối (complete/fail/release): 409/404 -> JobGone (đầu não đã chốt), khác 200 -> WorkerError."""
+        st, b = self._post(path, data)
+        if st in (404, 409):
+            raise JobGone(f"{path}: HTTP {st} {b.get('error') or ''}".strip())
+        if st != 200:
+            raise WorkerError(f"{path}: HTTP {st} {b.get('error') or ''}".strip())
+        return b
+
     def complete(self, job_id, result=None):
-        return self._ok(f"/api/worker/jobs/{job_id}/complete", {"result": result or {}})
+        return self._final(f"/api/worker/jobs/{job_id}/complete", {"result": result or {}})
 
     def fail(self, job_id, error, retry=True):
-        return self._ok(f"/api/worker/jobs/{job_id}/fail", {"error": str(error)[:2000], "retry": bool(retry)})
+        return self._final(f"/api/worker/jobs/{job_id}/fail", {"error": str(error)[:2000], "retry": bool(retry)})
 
     def release(self, job_id, delay=0):
-        return self._ok(f"/api/worker/jobs/{job_id}/release", {"delay": int(delay)})
+        return self._final(f"/api/worker/jobs/{job_id}/release", {"delay": int(delay)})
 
 
 class ChannelSync:
