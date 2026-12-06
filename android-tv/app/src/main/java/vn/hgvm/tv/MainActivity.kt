@@ -73,6 +73,12 @@ class MainActivity : ComponentActivity() {
             .putExtra("yt", ytId).putExtra("label", title).putExtra("channel", channel ?: "").putExtra("start", -1.0))
     }
 
+    /** 1.9.1 (mục 8): cổng giữ phím chạy TRƯỚC mọi màn hình – nuốt DOWN lặp / UP của lần giữ đã mở bảng thẻ. */
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        if (KeyGate.swallow(event.action, event.keyCode, event.eventTime)) return true
+        return super.dispatchKeyEvent(event)
+    }
+
     override fun onResume() {
         super.onResume()
         FocusMemory.arm()   // quay về từ trình phát: đưa con trỏ về thẻ vừa chọn (1 lần)

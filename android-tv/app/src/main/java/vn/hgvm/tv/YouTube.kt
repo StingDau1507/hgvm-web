@@ -84,7 +84,10 @@ fun YouTubeScreen(nav: Nav, playYt: (String, String, String?) -> Unit, playLib: 
     var searching by remember { mutableStateOf(false) }
     // 1.9.0: ô tìm CHỈ hiện khi chọn "Tìm kiếm" ở thanh trái (hoặc đang có chữ tìm); mở mục Video vào thẳng lưới video
     var showSearch by rememberSaveable { mutableStateOf(false) }
-    var menu by remember { mutableStateOf<Pair<Card, () -> Unit>?>(null) }   // bảng giữ OK: thẻ + cách phát
+    var menu by remember { mutableStateOf<MenuReq?>(null) }   // bảng thẻ (giữ OK / Menu / ⏯): thẻ + cách phát + FocusRequester thẻ
+    val rail = LocalRail.current
+    // đóng bảng: đưa con trỏ về ĐÚNG thẻ trước rồi mới gỡ bảng (không để con trỏ rơi về thanh trái – mục 1)
+    fun closeMenu() { val r = menu ?: return; try { r.back.requestFocus() } catch (_: Exception) {}; menu = null }
     var hintId by remember { mutableStateOf<String?>(null) }                 // thẻ video đang có con trỏ -> gợi ý "Giữ OK"
     val contFr = remember { FocusRequester() }
     var contDone by remember { mutableStateOf(false) }
@@ -158,7 +161,8 @@ fun YouTubeScreen(nav: Nav, playYt: (String, String, String?) -> Unit, playLib: 
     val asked = mine?.filter { it.optString("status") in ACTIVE }?.associateBy { it.optString("yt_id") } ?: emptyMap()
     Box(Modifier.fillMaxSize()) {
     CompositionLocalProvider(LocalBringIntoViewSpec provides MinimalScroll) {
-        LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 20.dp, top = 20.dp, bottom = 56.dp),
+        LazyColumn(modifier = Modifier.padding(bottom = HINT_BAR_DP.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 20.dp, top = 20.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             // danh sách video YouTube (kết quả tìm / video của kênh): ▶ Phát + 💾 Lưu
             fun androidx.compose.foundation.lazy.LazyListScope.ytList(list: List<JSONObject>, pfx: String, first: FocusRequester?) {
@@ -176,7 +180,7 @@ fun YouTubeScreen(nav: Nav, playYt: (String, String, String?) -> Unit, playLib: 
                             textStyle = TextStyle(color = Color.White, fontSize = 22.sp), cursorBrush = SolidColor(Color.White),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search, showKeyboardOnFocus = true),
                             keyboardActions = KeyboardActions(onSearch = { kb?.hide(); try { if (lib.isNotEmpty() || (q.isBlank() && !all.isNullOrEmpty())) libFr.requestFocus() else if (!res.isNullOrEmpty()) firstFr.requestFocus() } catch (_: Exception) {} }),
-                            modifier = Modifier.fillMaxWidth().padding(16.dp).focusRequester(fr).onFocusChanged { tfFocus = it.isFocused }
+                            modifier = Modifier.fillMaxWidth().padding(16.dp).focusRequester(fr).backTarget().onFocusChanged { tfFocus = it.isFocused }
                                 .tvFieldNav {
                                     try { if (lib.isNotEmpty() || (q.isBlank() && !all.isNullOrEmpty())) libFr.requestFocus() else if (!res.isNullOrEmpty()) firstFr.requestFocus() else return@tvFieldNav false; true }
                                     catch (_: Exception) { false }
@@ -196,11 +200,11 @@ fun YouTubeScreen(nav: Nav, playYt: (String, String, String?) -> Unit, playLib: 
                 } else {
                     // thanh chip lọc kiểu YouTube: mục + kênh (avatar)
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
-                        BigChip("Tất cả", cat == "") { cat = "" }
-                        BigChip("Âm nhạc", cat == "am-nhac") { cat = "am-nhac" }
-                        BigChip("Karaoke", cat == "karaoke") { cat = "karaoke" }
-                        BigChip("Video", cat == "youtube-video") { cat = "youtube-video" }
-                        BigChip("Video nhiều tập", cat == "phim-bo") { cat = "phim-bo" }
+                        BigChip("Tất cả", cat == "", Modifier.backTarget()) { cat = "" }
+                        BigChip("Âm nhạc", cat == "am-nhac", Modifier.backTarget()) { cat = "am-nhac" }
+                        BigChip("Karaoke", cat == "karaoke", Modifier.backTarget()) { cat = "karaoke" }
+                        BigChip("Video", cat == "youtube-video", Modifier.backTarget()) { cat = "youtube-video" }
+                        BigChip("Video nhiều tập", cat == "phim-bo", Modifier.backTarget()) { cat = "phim-bo" }
                         if (chans.isNotEmpty() && cat != "phim-bo") {
                             Box(Modifier.padding(horizontal = 8.dp).width(1.dp).height(24.dp).background(Color(0xFF444444)))
                             val (chSt, chMod) = rememberRowRestore("youtube", chans.map { "ch:" + it.first })
@@ -228,8 +232,8 @@ fun YouTubeScreen(nav: Nav, playYt: (String, String, String?) -> Unit, playLib: 
                             // video đã lưu: phát tiếp đúng chỗ (máy chủ nhớ vị trí); phim bộ gom từ video: mở trang tập
                             val open = { if (c.yt != null) { YtQueue.cards(cont, i, "Xem tiếp"); playLib(c.id, null, null, c.name) } else nav.go(Screen.Detail(c.id)) }
                             YtCard(c, "youtube", modifier = if (i == 0) Modifier.focusRequester(contFr) else Modifier, fid = "cont/" + c.id,
-                                width = YT_CARD_DP.dp, big = true, onFocusChange = ::videoFocus,
-                                onLongClick = if (c.yt != null) ({ _: Card -> menu = c to open }) else null) { open() }
+                                width = YT_CARD_DP.dp, big = true, onFocusChange = ::videoFocus, left = if (i == 0) rail else null,
+                                onMenu = if (c.yt != null) ({ _: Card, fr: FocusRequester -> menu = MenuReq(c, open, fr) }) else null) { open() }
                         }
                     }
                 }
@@ -274,8 +278,8 @@ fun YouTubeScreen(nav: Nav, playYt: (String, String, String?) -> Unit, playLib: 
                                     else { YtQueue.cards(a, ri * YT_COLS + ci, "Đã tải về"); playLib(c.id, null, null, c.name) } }
                                 YtCard(c, "youtube", modifier = Modifier.weight(1f)
                                     .then(if (ri == 0 && ci == 0) Modifier.focusRequester(libFr) else Modifier),
-                                    width = androidx.compose.ui.unit.Dp.Unspecified, big = true, onFocusChange = ::videoFocus,
-                                    onLongClick = if (c.yt != null && cat != "phim-bo") ({ _: Card -> menu = c to open }) else null) { open() }
+                                    width = androidx.compose.ui.unit.Dp.Unspecified, big = true, onFocusChange = ::videoFocus, left = if (ci == 0) rail else null,
+                                    onMenu = if (c.yt != null && cat != "phim-bo") ({ _: Card, fr: FocusRequester -> menu = MenuReq(c, open, fr) }) else null) { open() }
                             }
                             repeat(YT_COLS - row.size) { Box(Modifier.weight(1f)) }
                         }
@@ -311,8 +315,12 @@ fun YouTubeScreen(nav: Nav, playYt: (String, String, String?) -> Unit, playLib: 
             }
         }
     }
-    if (hintId != null && menu == null) LongPressHint(Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp))
-    menu?.let { (c, open) -> VideoMenu(c, nav, onPlay = { open() }, onDismiss = { menu = null }) }
+    // dải chân màn RIÊNG (nội dung kết thúc phía trên dải – gợi ý không đè chữ thẻ, mục 6)
+    Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(HINT_BAR_DP.dp).background(Color(0xFF141414)),
+        contentAlignment = Alignment.Center) {
+        if (hintId != null && menu == null) LongPressHint()
+    }
+    menu?.let { m -> VideoMenu(m.card, nav, onPlay = { m.open() }, onDismiss = { closeMenu() }) }
     }
 }
 

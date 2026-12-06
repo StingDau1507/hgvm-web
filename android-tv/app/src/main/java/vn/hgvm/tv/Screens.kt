@@ -37,6 +37,11 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
@@ -67,13 +72,26 @@ import androidx.tv.material3.ButtonDefaults
 import androidx.tv.material3.Text
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
 /** Tăng số này -> các màn đang mở tải lại dữ liệu (vd. quay về từ trình phát). */
+const val HERO_DP = 170
+const val HOME_TAIL_DP = 420
+
+/** Banner trang chủ Phim co lại khi con trỏ không ở hàng đầu. */
+fun homeHeroCollapsed(focusedRow: Int): Boolean = focusedRow > 0
+
+/** Không tự cuộn theo thẻ được chọn (trang chủ Phim tự cuộn cả hàng lên đầu). */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+val NoScroll = object : androidx.compose.foundation.gestures.BringIntoViewSpec {
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float = 0f
+}
+
 object Refresh {
     val v = MutableStateFlow(0)
-    fun bump() { v.value++ }
+    fun bump() { v.update { it + 1 } }   // gọi được từ luồng nền (trình phát gửi /stop xong)
 }
 
 /** Dữ liệu trang chủ giữ trong bộ nhớ: quay lại không phải chờ tải. */
@@ -82,6 +100,7 @@ object HomeCache {
 }
 
 // ================= Trang chủ =================
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun HomeScreen(nav: Nav, play: (String, String?, Double?, String) -> Unit) {
     var rows by remember { mutableStateOf(HomeCache.rows) }
@@ -106,21 +125,38 @@ fun HomeScreen(nav: Nav, play: (String, String?, Double?, String) -> Unit) {
     // lần đầu mở: đặt con trỏ vào thẻ đầu tiên để bấm OK là chạy ngay
     if (FocusMemory.last["home"] == null) r!!.firstOrNull()?.let { row -> row.items.firstOrNull()?.let { FocusMemory.last["home"] = rowFid(rowLabel(row), it.id) } }
     val listState = rememberLazyListState()
+    // 1.9.1 (mục 7, lỗi có từ 1.8.4): hàng có con trỏ luôn cuộn lên ĐẦU danh sách (sát dưới banner) -> không còn dải
+    // hàng trên bị cắt lộ ra; xuống hàng dưới thì banner co lại + ảnh nền mờ đi
+    var focusedRow by remember { mutableIntStateOf(0) }
+    LaunchedEffect(focusedRow) { try { listState.animateScrollToItem(focusedRow) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) {} }
+    val down = homeHeroCollapsed(focusedRow)
+    val heroH by androidx.compose.animation.core.animateDpAsState(if (down) 0.dp else HERO_DP.dp, label = "hero")
+    val heroA by androidx.compose.animation.core.animateFloatAsState(if (down) 0.35f else 1f, label = "heroA")
+    val outerSpec = LocalBringIntoViewSpec.current
     Box(Modifier.fillMaxSize()) {
         // nền: ảnh ngang của phim đang chọn
-        Img(hero?.backdrop, Modifier.fillMaxWidth().fillMaxHeight(0.62f).align(Alignment.TopEnd))
+        Img(hero?.backdrop, Modifier.fillMaxWidth().fillMaxHeight(0.62f).align(Alignment.TopEnd).graphicsLayer { alpha = heroA })
         Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Bg, 0.45f to Color(0xCC141414), 1f to Color.Transparent)))
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.35f to Color.Transparent, 0.62f to Bg)))
         Column(Modifier.fillMaxSize()) {
             TopBar(nav)
-            HeroInfo(hero, Modifier.padding(start = 48.dp, top = 8.dp).height(170.dp))
-            LazyColumn(state = listState, contentPadding = PaddingValues(top = 8.dp, bottom = 48.dp)) {
-                items(r!!, key = { it.key }) { row ->
-                    CardRow(rowLabel(row), row.items, row.wide, "home", onFocus = { focused = it }, onMore = moreOf(row, nav)) { c ->
-                        val res = c.resume
-                        if (row.key == "continue" && res != null) play(c.id, res.episodeId, res.position, c.name)
-                        else if (c.yt != null) play(c.id, null, null, c.name)   // video YouTube: phát luôn, không mở trang chi tiết
-                        else nav.go(Screen.Detail(c.id))
+            HeroInfo(hero, Modifier.padding(start = 48.dp, top = 8.dp).height(heroH).clipToBounds().graphicsLayer { alpha = heroA })
+            // chiều dọc: KHÔNG tự cuộn theo thẻ (NoScroll) – tự cuộn hàng lên đầu ở LaunchedEffect(focusedRow);
+            // trong từng hàng trả lại kiểu cuộn ngang mặc định (outerSpec)
+            CompositionLocalProvider(LocalBringIntoViewSpec provides NoScroll) {
+                // đệm dưới lớn: hàng cuối cũng cuộn lên được tới đầu (không để hàng trên bị cắt ở cuối trang)
+                LazyColumn(state = listState, contentPadding = PaddingValues(top = 8.dp, bottom = HOME_TAIL_DP.dp)) {
+                    itemsIndexed(r!!, key = { _, it -> it.key }) { idx, row ->
+                        CompositionLocalProvider(LocalBringIntoViewSpec provides outerSpec) {
+                            Box(Modifier.onFocusChanged { if (it.hasFocus) focusedRow = idx }) {
+                                CardRow(rowLabel(row), row.items, row.wide, "home", onFocus = { focused = it }, onMore = moreOf(row, nav)) { c ->
+                                    val res = c.resume
+                                    if (row.key == "continue" && res != null) play(c.id, res.episodeId, res.position, c.name)
+                                    else if (c.yt != null) play(c.id, null, null, c.name)   // video: phát luôn, không mở trang chi tiết
+                                    else nav.go(Screen.Detail(c.id))
+                                }
+                            }
+                        }
                     }
                 }
             }

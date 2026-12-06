@@ -34,6 +34,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
@@ -152,15 +153,28 @@ private val cardBorder @Composable get() = CardDefaults.border(
 @Composable
 fun YtCard(c: Card, screen: String, onFocus: (Card) -> Unit = {}, modifier: Modifier = Modifier, restore: Boolean = true,
            fid: String = c.id, width: androidx.compose.ui.unit.Dp = 240.dp, big: Boolean = false,
-           onLongClick: ((Card) -> Unit)? = null, onFocusChange: ((Card, Boolean) -> Unit)? = null, onClick: (Card) -> Unit) {
+           onMenu: ((Card, FocusRequester) -> Unit)? = null, onFocusChange: ((Card, Boolean) -> Unit)? = null,
+           left: FocusRequester? = null, onClick: (Card) -> Unit) {
+    // 1.9.1: onMenu = bảng thẻ (giữ OK / Menu / ⏯ – xem MenuKeys); selfFr để trả con trỏ về đúng thẻ khi đóng bảng;
+    // left = đích của ◀ (thanh trái mục Video); thẻ ở mục Video ghi nhớ mình là "thẻ vừa rời" cho ▶ từ thanh trái
+    val selfFr = remember { FocusRequester() }
     // big = mục Video 1.9.0 (chữ lớn cho người xem ngồi xa); width = Dp.Unspecified -> theo khung cha (lưới 3 cột)
     // restore=false: trong danh sách cuộn dài (màn YouTube/trang kênh) không tự giành con trỏ khi thẻ hiện lại
     val focusMod = if (restore) Modifier.rememberFocus(screen, fid) { onFocus(c) }
         else Modifier.onFocusChanged { if (it.isFocused) onFocus(c) }
     Column(modifier.width(width)) {
-        Card(onClick = { onClick(c) }, onLongClick = onLongClick?.let { f -> { f(c) } },
-            modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).then(focusMod)
-                .then(if (onFocusChange != null) Modifier.onFocusChanged { onFocusChange(c, it.isFocused) } else Modifier),
+        Card(onClick = { onClick(c) },
+            modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).then(focusMod).focusRequester(selfFr)
+                .then(if (left != null) Modifier.focusProperties { this.left = left } else Modifier)
+                .onFocusChanged { if (it.isFocused && screen == "youtube") VideoNav.back = selfFr; onFocusChange?.invoke(c, it.isFocused) }
+                .then(if (onMenu != null) Modifier.onPreviewKeyEvent { e ->
+                    val n = e.nativeKeyEvent
+                    when (MenuKeys.onCard(n.action, n.keyCode, n.repeatCount, n.isLongPress)) {
+                        MenuKeys.Act.OPEN -> { KeyGate.hold(n.keyCode, n.eventTime); onMenu(c, selfFr); true }
+                        MenuKeys.Act.CONSUME -> true
+                        MenuKeys.Act.PASS -> false
+                    }
+                } else Modifier),
             shape = CardDefaults.shape(RoundedCornerShape(8.dp)), border = cardBorder, scale = CardDefaults.scale(focusedScale = 1.05f)) {
             Box(Modifier.fillMaxSize()) {
                 Img(c.thumb ?: c.backdrop ?: c.poster, Modifier.fillMaxSize())

@@ -183,7 +183,7 @@ def test_version_m1():
     # Y1–Y2 (06/12/2026) nâng lên 0.9.22 (37) – cùng nhánh M1, chưa phát hành
     assert "versionCode = 37" in g and 'versionName = "0.9.22"' in g
     tv = (ROOT / "android-tv/app/build.gradle.kts").read_text()
-    assert "versionCode = 46" in tv and 'versionName = "1.9.0"' in tv   # M1 không đụng app TV (TV 1.9.0: nhánh tv-190)
+    assert re.search(r"versionCode = (4[6-9]|[5-9][0-9])\b", tv)   # M1 không đụng app TV (TV 1.9.0: nhánh tv-190)
 
 
 # ---------- (4) HTTP không mã hoá: mọi địa chỉ HOMES + LOCAL phải được phép (lỗi thật 05/12: thiếu .244 -> app luôn rơi về .243) ----------

@@ -39,6 +39,14 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Button
@@ -82,7 +90,25 @@ object SectionState {
 object VideoNav {
     val search = MutableStateFlow(0)
     val home = MutableStateFlow(0)
+    /** 1.9.1 (mục 3): phần tử nội dung vừa có con trỏ (thẻ / chip / ô tìm) – ▶ từ thanh trái quay về đúng chỗ này. */
+    @Volatile var back: FocusRequester? = null
 }
+
+/** 1.9.1 (mục 2): đích của ◀ từ thẻ đầu hàng / cột đầu lưới = mục "Trang chủ" của thanh trái. */
+val LocalRail = staticCompositionLocalOf<FocusRequester?> { null }
+
+/** Ghi nhớ phần tử này là "chỗ vừa rời" khi nó nhận con trỏ (chip, ô tìm…; thẻ video tự làm trong YtCard). */
+@Composable
+fun Modifier.backTarget(): Modifier {
+    val fr = remember { FocusRequester() }
+    return this.focusRequester(fr).onFocusChanged { if (it.isFocused) VideoNav.back = fr }
+}
+
+/** ▶ từ thanh trái: về phần tử vừa rời; false = không còn (đã cuộn khỏi màn) -> để Compose tự chọn. */
+fun focusBack(): Boolean = VideoNav.back?.let { try { it.requestFocus() } catch (_: Exception) { false } } ?: false
+
+/** Bảng thẻ đang mở: thẻ, cách phát, và FocusRequester của thẻ để trả con trỏ về khi đóng (mục 1). */
+class MenuReq(val card: Card, val open: () -> Unit, val back: FocusRequester)
 
 /** Thẻ của hàng "Xem tiếp" trong mục Video: chỉ thẻ video (đã lưu / phim bộ gom từ video) của hàng continue /api/home. */
 fun continueVideos(rows: List<Row>): List<Card> = rows.firstOrNull { it.key == "continue" }?.items.orEmpty().filter { it.isYt }
@@ -134,11 +160,16 @@ fun VideoShell(nav: Nav, content: @Composable () -> Unit) {
         if (railFocused) asking = true else try { homeFr.requestFocus() } catch (_: Exception) { asking = true }
     }
     Box(Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxSize().padding(start = RAIL_COLLAPSED.dp)) { content() }
+        Box(Modifier.fillMaxSize().padding(start = RAIL_COLLAPSED.dp)) {
+            CompositionLocalProvider(LocalRail provides homeFr) { content() }
+        }
         val open = railFocused
         Column(Modifier.width((if (open) RAIL_EXPANDED else RAIL_COLLAPSED).dp).fillMaxHeight()
-            .background(if (open) Color(0xF2101010) else RailBg).padding(top = 28.dp, start = 8.dp, end = 8.dp)
-            .onFocusChanged { railFocused = it.hasFocus }, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            .background(if (open) Color(0xF2101010) else RailBg).padding(top = 28.dp, start = 6.dp, end = 6.dp)
+            .onFocusChanged { railFocused = it.hasFocus }
+            // ▶ từ thanh trái -> về đúng thẻ / chip vừa rời (mục 3)
+            .onPreviewKeyEvent { e -> e.type == KeyEventType.KeyDown && e.key == Key.DirectionRight && focusBack() },
+            verticalArrangement = Arrangement.spacedBy(10.dp)) {
             RailItem(Icons.Default.Home, "Trang chủ", open, Modifier.focusRequester(homeFr)) { VideoNav.home.value++ }
             RailItem(Icons.Default.Search, "Tìm kiếm", open) { VideoNav.search.value++ }
             Spacer(Modifier.padding(top = 22.dp))
@@ -156,13 +187,15 @@ private fun RailItem(icon: ImageVector, text: String, open: Boolean, modifier: M
     Button(onClick = onClick, modifier = modifier.fillMaxWidth(), shape = ButtonDefaults.shape(RoundedCornerShape(12.dp)),
         colors = ButtonDefaults.colors(containerColor = Color.Transparent, contentColor = Color.White,
             focusedContainerColor = Color.White, focusedContentColor = Color.Black),
-        contentPadding = PaddingValues(horizontal = if (open) 14.dp else 4.dp, vertical = if (open) 12.dp else 8.dp)) {
+        contentPadding = PaddingValues(horizontal = if (open) 14.dp else 2.dp, vertical = if (open) 12.dp else 8.dp)) {
         if (open) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(28.dp))
+            Icon(icon, contentDescription = null, modifier = Modifier.size(30.dp))
             Text(text, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.padding(start = 14.dp))
         } else Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(icon, contentDescription = text, modifier = Modifier.size(28.dp))
-            Text(text, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Clip)
+            // 1.9.1 (mục 4): biểu tượng lớn + nhãn ĐỦ CHỮ, xuống dòng theo từ ("Trang / chủ") – không cắt "Trang", "Tìm"
+            Icon(icon, contentDescription = text, modifier = Modifier.size(32.dp))
+            Text(text, fontSize = 14.sp, lineHeight = 16.sp, maxLines = 2, softWrap = true, textAlign = TextAlign.Center,
+                modifier = Modifier.padding(top = 2.dp))
         }
     }
 }
@@ -192,6 +225,7 @@ fun ExitDialog(onStay: () -> Unit, onPhim: () -> Unit, onExit: () -> Unit) {
  */
 @Composable
 fun VideoMenu(c: Card, nav: Nav, onPlay: (Card) -> Unit, onDismiss: () -> Unit) {
+    // KHÔNG đóng theo focus (mục 8c): chỉ đóng khi chọn một mục hoặc Back. Con trỏ mặc định ở "Phát".
     val playFr = remember { FocusRequester() }
     val later by YtLater.ids.collectAsState()
     val scope = rememberCoroutineScope()
@@ -214,11 +248,13 @@ fun VideoMenu(c: Card, nav: Nav, onPlay: (Card) -> Unit, onDismiss: () -> Unit) 
     }
 }
 
-/** Dòng gợi ý nhỏ ở chân màn khi con trỏ đứng trên thẻ video. */
+/** Dòng gợi ý ở dải chân màn RIÊNG (không đè lên thẻ – mục 6), ghi rõ cả hai cách mở bảng (mục 8d). */
+const val HINT = "Giữ OK hoặc bấm Menu / ⏯: Xem sau · Mở kênh"
+const val HINT_BAR_DP = 36
+
 @Composable
 fun LongPressHint(modifier: Modifier = Modifier) {
-    Text("Giữ OK: thêm vào Xem sau", modifier.background(Color(0xCC000000), RoundedCornerShape(8.dp))
-        .padding(horizontal = 14.dp, vertical = 6.dp), color = Color(0xFFDDDDDD), fontSize = 16.sp)
+    Text(HINT, modifier.padding(horizontal = 14.dp, vertical = 4.dp), color = Color(0xFFDDDDDD), fontSize = 16.sp, maxLines = 1)
 }
 
 @Composable

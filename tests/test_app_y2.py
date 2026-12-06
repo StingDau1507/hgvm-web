@@ -187,4 +187,4 @@ def test_version_y2():
     g = (ROOT / "android-phone/app/build.gradle.kts").read_text()
     assert "versionCode = 37" in g and 'versionName = "0.9.22"' in g
     tv = (ROOT / "android-tv/app/build.gradle.kts").read_text()
-    assert "versionCode = 46" in tv and 'versionName = "1.9.0"' in tv     # TV 1.9.0 riêng (nhánh tv-190, test_tv_190)
+    assert re.search(r"versionCode = (4[6-9]|[5-9][0-9])\b", tv)     # TV 1.9.0 riêng (nhánh tv-190, test_tv_190)

@@ -25,7 +25,7 @@ def _code(t):
 
 def test_version_190():
     g = GRADLE.read_text(encoding="utf-8")
-    assert "versionCode = 46" in g and 'versionName = "1.9.0"' in g
+    assert re.search(r"versionCode = (4[6-9]|[5-9][0-9])\b", g)   # 1.9.0 (46); 1.9.1 (47) – test_tv_191
     # địa chỉ mặc định khi build giữ .243 (bản 1.8.4 trở về trước, tới được từ mạng IoT)
     assert '"http://192.168.88.243:8092"' in g
 
@@ -208,7 +208,7 @@ def test_rail_has_phim_and_search():
     assert "VideoNav.search.value++" in t and "VideoNav.home.value++" in t
     # thanh trái: thu gọn vẫn có chữ (đọc được "Phim"), mở rộng chữ 22 sp
     assert "const val RAIL_COLLAPSED = 76" in t and "const val RAIL_EXPANDED = 236" in t
-    assert "fontSize = 22.sp, fontWeight = FontWeight.SemiBold" in t and "fontSize = 13.sp, maxLines = 1" in t
+    assert "fontSize = 22.sp, fontWeight = FontWeight.SemiBold" in t   # nhãn thu gọn: xem test_tv_191
     y = _src("YouTube.kt")
     assert "rememberSearchSignal()" in y and "LaunchedEffect(searchSignal)" in y
     assert "rememberHomeSignal()" in y and "LaunchedEffect(homeSignal)" in y
@@ -247,18 +247,17 @@ def test_search_not_autofocused():
 
 
 def test_long_press_menu_and_hint():
-    u = _src("Ui.kt")
-    assert "onLongClick = onLongClick?.let { f -> { f(c) } }" in u
+    # 1.9.1: giữ OK xử lý bằng MenuKeys + KeyGate (test_tv_191), không dùng onLongClick của Card
     t = _src("TvSections.kt")
     for s_ in ('"▶  Phát"', '"✓  Bỏ khỏi Xem sau" else "+  Thêm vào Xem sau"', '"Mở kênh: $ch"'):
         assert s_ in t, s_
     assert 'App.api.post("/api/watchlist/${c.id}")' in t and 'App.api.delete("/api/watchlist/${c.id}")' in t
-    assert '"Giữ OK: thêm vào Xem sau"' in t
+    assert 'const val HINT = "Giữ OK hoặc bấm Menu / ⏯: Xem sau · Mở kênh"' in t
     assert "BackHandler { onDismiss() }" in t and "focusRequester(playFr)" in t
     y = _src("YouTube.kt")
-    assert y.count("({ _: Card -> menu = c to open })") == 2
-    assert "if (hintId != null && menu == null) LongPressHint(" in y
-    assert "VideoMenu(c, nav, onPlay = { open() }, onDismiss = { menu = null })" in y
+    assert y.count("({ _: Card, fr: FocusRequester -> menu = MenuReq(c, open, fr) })") == 2
+    assert "if (hintId != null && menu == null) LongPressHint()" in y
+    assert "VideoMenu(m.card, nav, onPlay = { m.open() }, onDismiss = { closeMenu() })" in y
     # tvsvc cho TV gọi watchlist (không cần sửa máy chủ)
     sv = (ROOT / "tvsvc/server.py").read_text(encoding="utf-8")
     assert '("POST", r"/api/watchlist/[A-Za-z0-9_-]+"), ("DELETE", r"/api/watchlist/[A-Za-z0-9_-]+")' in sv
@@ -292,7 +291,7 @@ def test_phim_rows_semantics():
 
 def test_series_chip_name_and_launcher():
     y = _src("YouTube.kt")
-    assert 'BigChip("Video nhiều tập", cat == "phim-bo")' in y and 'BigChip("Phim bộ"' not in y
+    assert 'BigChip("Video nhiều tập", cat == "phim-bo"' in y and 'BigChip("Phim bộ"' not in y
     assert '"🔍  Tìm video, bài hát, ca sĩ"' in y
     man = (ROOT / "android-tv/app/src/main/AndroidManifest.xml").read_text(encoding="utf-8")
     # nhãn & gói giữ nguyên (ghép đôi/token/chứng chỉ không đổi); chữ trên banner đổi trong ảnh

@@ -597,7 +597,8 @@ class PlayerActivity : AppCompatActivity() {
         val id = sid
         p.release()
         player = null
-        if (sendStop && id != null) thread { App.api.postQuiet("/tv/s/$id/stop", JSONObject().put("pos", pos)) }
+        // 1.9.1 (mục 5): onStop của trình phát chạy SAU onResume của màn chính -> tải lại "Xem tiếp" khi máy chủ đã lưu vị trí cuối
+        if (sendStop && id != null) thread { App.api.postQuiet("/tv/s/$id/stop", JSONObject().put("pos", pos)); Refresh.bump() }
     }
 
     override fun onStop() {
