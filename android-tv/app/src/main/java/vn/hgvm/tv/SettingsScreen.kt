@@ -103,7 +103,10 @@ fun SettingsScreen(nav: Nav) {
             }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Button(onClick = { App.api.base = server; msg = "Đã lưu máy chủ: ${App.api.base}"; HomeCache.rows = null }) { Text("Lưu") }
-                Button(onClick = { server = BuildConfig.SERVER_URL; App.api.base = server; msg = "Đã về mặc định" }) { Text("Mặc định") }
+                Button(onClick = {
+                    App.api.resetServer(); HomeCache.rows = null
+                    scope.launch { server = Homes.refresh(); msg = "Tự chọn máy chủ trong nhà: $server (.244 trước, .243 dự phòng)" }
+                }) { Text("Mặc định") }
             }
         }
     }

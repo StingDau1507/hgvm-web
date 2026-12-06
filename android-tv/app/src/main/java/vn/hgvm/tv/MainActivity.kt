@@ -13,6 +13,8 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 
@@ -36,12 +38,16 @@ sealed interface Screen {
     data object YouTube : Screen { override val key = "youtube" }
 }
 
-/** Điều hướng đơn giản bằng ngăn xếp màn hình; Back = lùi một màn. */
+/** Điều hướng đơn giản bằng ngăn xếp màn hình; Back = lùi một màn. Gốc ngăn xếp = màn gốc của mục đang dùng (1.9.0). */
 class Nav {
-    val stack = mutableStateListOf<Screen>(Screen.Home)
+    var section by mutableStateOf(SectionState.load())
+        private set
+    val stack = mutableStateListOf<Screen>(section.root())
     fun go(s: Screen) { FocusMemory.arm(); stack.add(s) }
     fun back() { if (stack.size > 1) { FocusMemory.arm(); stack.removeAt(stack.lastIndex) } }
-    fun home() { FocusMemory.arm(); stack.clear(); stack.add(Screen.Home) }
+    fun home() { FocusMemory.arm(); stack.clear(); stack.add(section.root()) }
+    /** Đổi mục Phim / Video: nhớ lựa chọn, về màn gốc của mục. */
+    fun switchTo(s: AppSection) { SectionState.save(s); section = s; home() }
 }
 
 class MainActivity : ComponentActivity() {
@@ -108,7 +114,7 @@ class MainActivity : ComponentActivity() {
                         is Screen.Requests -> RequestsScreen(nav, top.q)
                         Screen.Settings -> SettingsScreen(nav)
                         Screen.Profiles -> ProfilePickScreen(nav) { nav.back() }
-                        Screen.YouTube -> YouTubeScreen(nav, ::playYt, ::play)
+                        Screen.YouTube -> VideoShell(nav) { YouTubeScreen(nav, ::playYt, ::play) }
                         is Screen.YtChannel -> YtChannelScreen(top.name, nav, ::playYt, ::play)
                         is Screen.YtPlaylist -> YtPlaylistScreen(top.id, top.title, top.channel, ::playYt, ::play)
                     }

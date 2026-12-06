@@ -25,6 +25,8 @@ class App : Application(), ImageLoaderFactory {
         Remote.init(this)
         // TV ở ngoài mạng nhà: nối đường hầm ngay khi mở app (màn hình chính chờ tới khi xong)
         if (Tunnel.configured) kotlinx.coroutines.MainScope().launch { Tunnel.connect() }
+        // ở nhà (1.9.0): thăm dò .244 / .243 ngay khi mở app; trước khi xong dùng .243 như 1.8.4
+        else if (api.autoHome) kotlinx.coroutines.MainScope().launch { Homes.refresh() }
     }
 
     // Ảnh /img/... cần Bearer -> Coil dùng chung OkHttpClient của Api

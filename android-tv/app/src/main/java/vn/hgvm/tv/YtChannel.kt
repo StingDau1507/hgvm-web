@@ -232,7 +232,7 @@ fun YtChannelScreen(name: String, nav: Nav, playYt: (String, String, String?) ->
             }
             when {
                 d == null && err != null -> item { Text(err!!, color = Color(0xFFFF8A80), modifier = Modifier.padding(top = 12.dp)) }
-                d == null -> item { Text("Đang lấy video và danh sách phát của kênh từ YouTube…", color = Color.Gray, modifier = Modifier.padding(top = 12.dp)) }
+                d == null -> item { Text("Đang lấy video và danh sách phát của kênh…", color = Color.Gray, modifier = Modifier.padding(top = 12.dp)) }
                 else -> {
                     if (pls.isNotEmpty()) item {
                         Column {
@@ -359,7 +359,7 @@ fun YtPlaylistScreen(id: String, title: String, channel: String, playYt: (String
             }
             when {
                 data == null && err != null -> item { Text(err!!, color = Color(0xFFFF8A80)) }
-                data == null -> item { Text("Đang lấy danh sách phát từ YouTube…", color = Color.Gray) }
+                data == null -> item { Text("Đang lấy danh sách phát…", color = Color.Gray) }
                 list.isEmpty() -> item { Text("Danh sách phát trống.", color = Color.Gray) }
                 else -> videoList(list, "p", "Danh sách phát: " + (data?.str("title") ?: title), asked, firstFr, playYt, playLib, kind) { save(it) }
             }

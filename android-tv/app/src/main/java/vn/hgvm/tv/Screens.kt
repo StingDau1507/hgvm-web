@@ -97,14 +97,14 @@ fun HomeScreen(nav: Nav, play: (String, String?, Double?, String) -> Unit) {
             if (rows == null) err = e.message ?: "Không kết nối được máy chủ"
         }
     }
-    val r = rows
+    val r = rows?.let(::phimRows)   // 1.9.0: hàng Xem tiếp của mục Phim chỉ có phim (video ở mục Video)
     when {
         r == null && err != null -> { ErrorBox(err!!) { err = null; reload++ }; return }
         r == null -> { Loading(); return }
     }
     val hero = focused ?: r!!.firstOrNull()?.items?.firstOrNull()
     // lần đầu mở: đặt con trỏ vào thẻ đầu tiên để bấm OK là chạy ngay
-    if (FocusMemory.last["home"] == null) r!!.firstOrNull()?.let { row -> row.items.firstOrNull()?.let { FocusMemory.last["home"] = rowFid(row.title, it.id) } }
+    if (FocusMemory.last["home"] == null) r!!.firstOrNull()?.let { row -> row.items.firstOrNull()?.let { FocusMemory.last["home"] = rowFid(rowLabel(row), it.id) } }
     val listState = rememberLazyListState()
     Box(Modifier.fillMaxSize()) {
         // nền: ảnh ngang của phim đang chọn
@@ -116,7 +116,7 @@ fun HomeScreen(nav: Nav, play: (String, String?, Double?, String) -> Unit) {
             HeroInfo(hero, Modifier.padding(start = 48.dp, top = 8.dp).height(170.dp))
             LazyColumn(state = listState, contentPadding = PaddingValues(top = 8.dp, bottom = 48.dp)) {
                 items(r!!, key = { it.key }) { row ->
-                    CardRow(row.title, row.items, row.wide, "home", onFocus = { focused = it }, onMore = moreOf(row, nav)) { c ->
+                    CardRow(rowLabel(row), row.items, row.wide, "home", onFocus = { focused = it }, onMore = moreOf(row, nav)) { c ->
                         val res = c.resume
                         if (row.key == "continue" && res != null) play(c.id, res.episodeId, res.position, c.name)
                         else if (c.yt != null) play(c.id, null, null, c.name)   // video YouTube: phát luôn, không mở trang chi tiết
@@ -138,7 +138,7 @@ fun TopBar(nav: Nav) {
         Pill("Phim lẻ") { nav.go(Screen.Browse("movie", "Phim lẻ")) }
         Pill("Phim bộ") { nav.go(Screen.Browse("tv", "Phim bộ")) }
         Pill("Khám phá") { nav.go(Screen.Explore) }
-        Pill("YouTube", icon = { YtLogo(14.dp) }) { nav.go(Screen.YouTube) }
+        Pill("Video") { nav.switchTo(AppSection.Video) }   // 1.9.0: mục Video (không tên/logo thương hiệu)
         Pill("Yêu cầu phim") { nav.go(Screen.Requests()) }
         Pill("Danh sách") { nav.go(Screen.MyList) }
         Spacer(Modifier.width(24.dp))
@@ -167,7 +167,7 @@ fun HeroInfo(c: Card?, modifier: Modifier) {
 fun moreOf(row: Row, nav: Nav): (() -> Unit)? {
     val link = row.link ?: return null
     if (link == "/hot") return { nav.go(Screen.Hot) }
-    if (link == "/youtube") return { nav.go(Screen.YouTube) }
+    if (link == "/youtube") return { nav.switchTo(AppSection.Video) }
     if (!link.startsWith("/browse?")) return null
     val q = link.substringAfter('?').split('&').mapNotNull { p -> p.split('=', limit = 2).takeIf { it.size == 2 }?.let { it[0] to java.net.URLDecoder.decode(it[1], "UTF-8") } }.toMap()
     val kind = q["kind"] ?: row.items.firstOrNull()?.kind ?: return null

@@ -22,6 +22,9 @@ data class Card(
 /** link: trang "Xem tất cả" của hàng trên web (/hot, /browse?kind=..&sort=.., /browse?category=..). */
 data class Row(val key: String, val title: String, val items: List<Card>, val wide: Boolean, val link: String? = null)
 
+/** Nội dung video: video đã lưu (`yt`) hoặc phim bộ gom từ video (`wide`). */
+val Card.isYt: Boolean get() = yt != null || wide
+
 fun JSONArray?.objs(): List<JSONObject> = if (this == null) emptyList() else (0 until length()).mapNotNull { optJSONObject(it) }
 fun JSONArray?.strs(): List<String> = if (this == null) emptyList() else (0 until length()).map { optString(it) }
 fun JSONObject.str(k: String): String? = if (isNull(k)) null else optString(k).ifEmpty { null }

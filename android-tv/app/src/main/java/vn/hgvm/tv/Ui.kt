@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Border
 import androidx.tv.material3.Button
 import androidx.tv.material3.Card
+import androidx.tv.material3.ButtonDefaults
 import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
@@ -150,19 +151,23 @@ private val cardBorder @Composable get() = CardDefaults.border(
 /** Thẻ video YouTube: ảnh 16:9 theo đúng khung của video, tên bên dưới. */
 @Composable
 fun YtCard(c: Card, screen: String, onFocus: (Card) -> Unit = {}, modifier: Modifier = Modifier, restore: Boolean = true,
-           fid: String = c.id, width: androidx.compose.ui.unit.Dp = 240.dp, onClick: (Card) -> Unit) {
+           fid: String = c.id, width: androidx.compose.ui.unit.Dp = 240.dp, big: Boolean = false,
+           onLongClick: ((Card) -> Unit)? = null, onFocusChange: ((Card, Boolean) -> Unit)? = null, onClick: (Card) -> Unit) {
+    // big = mục Video 1.9.0 (chữ lớn cho người xem ngồi xa); width = Dp.Unspecified -> theo khung cha (lưới 3 cột)
     // restore=false: trong danh sách cuộn dài (màn YouTube/trang kênh) không tự giành con trỏ khi thẻ hiện lại
     val focusMod = if (restore) Modifier.rememberFocus(screen, fid) { onFocus(c) }
         else Modifier.onFocusChanged { if (it.isFocused) onFocus(c) }
     Column(modifier.width(width)) {
-        Card(onClick = { onClick(c) }, modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).then(focusMod),
+        Card(onClick = { onClick(c) }, onLongClick = onLongClick?.let { f -> { f(c) } },
+            modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).then(focusMod)
+                .then(if (onFocusChange != null) Modifier.onFocusChanged { onFocusChange(c, it.isFocused) } else Modifier),
             shape = CardDefaults.shape(RoundedCornerShape(8.dp)), border = cardBorder, scale = CardDefaults.scale(focusedScale = 1.05f)) {
             Box(Modifier.fillMaxSize()) {
                 Img(c.thumb ?: c.backdrop ?: c.poster, Modifier.fillMaxSize())
                 (if (c.kind == "tv" && (c.episodes ?: 0) > 0) "${c.episodes} tập" else ytLen(c.duration))?.let {
                     Text(it, Modifier.align(Alignment.BottomEnd).padding(6.dp)
                         .background(Color(0xCC000000), RoundedCornerShape(4.dp)).padding(horizontal = 5.dp, vertical = 1.dp),
-                        fontSize = 12.sp, color = Color.White, fontWeight = FontWeight.SemiBold)
+                        fontSize = if (big) 16.sp else 12.sp, color = Color.White, fontWeight = FontWeight.SemiBold)
                 }
                 if (c.yt == null) c.quality?.let {
                     Text(it, Modifier.align(Alignment.BottomEnd).padding(4.dp).background(Color(0xAA000000), RoundedCornerShape(4.dp))
@@ -177,13 +182,13 @@ fun YtCard(c: Card, screen: String, onFocus: (Card) -> Unit = {}, modifier: Modi
         // dưới ảnh kiểu YouTube: avatar kênh + tiêu đề 2 dòng + "kênh · 3 ngày trước"
         val series = c.kind == "tv"
         androidx.compose.foundation.layout.Row(Modifier.padding(top = 8.dp, start = 2.dp, end = 2.dp)) {
-            ChanAvatar(if (series) c.name else c.channel, 30)
+            ChanAvatar(if (series) c.name else c.channel, if (big) 40 else 30)
             Column(Modifier.padding(start = 10.dp)) {
-                Text(c.name, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, color = Color.White, lineHeight = 17.sp,
-                    fontWeight = FontWeight.Medium)
-                val meta = if (series) listOfNotNull("Phim bộ", c.year?.toString()).joinToString(" · ")
+                Text(c.name, fontSize = if (big) 20.sp else 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, color = Color.White,
+                    lineHeight = if (big) 26.sp else 17.sp, fontWeight = FontWeight.Medium)
+                val meta = if (series) listOfNotNull(if (big) "Nhiều tập" else "Phim bộ", c.year?.toString()).joinToString(" · ")
                     else listOfNotNull(c.channel, ytAgo(c.added)).joinToString(" · ")
-                if (meta.isNotEmpty()) Text(meta, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = Color(0xFFAAAAAA))
+                if (meta.isNotEmpty()) Text(meta, fontSize = if (big) 16.sp else 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = Color(0xFFAAAAAA))
             }
         }
     }
@@ -347,15 +352,11 @@ fun Modifier.tvFieldNav(onDown: (() -> Boolean)? = null): Modifier {
 }
 
 
-/** Biểu tượng YouTube (nút phát trắng trên nền đỏ bo góc) – vẽ tay, không cần ảnh. */
+/** Chip lớn cho mục Video (chữ 18 sp). */
 @Composable
-fun YtLogo(height: androidx.compose.ui.unit.Dp = 14.dp) {
-    androidx.compose.foundation.Canvas(Modifier.width(height * 1.42f).height(height)) {
-        drawRoundRect(Color(0xFFFF0033), cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height * 0.28f))
-        val p = androidx.compose.ui.graphics.Path().apply {
-            moveTo(size.width * 0.40f, size.height * 0.28f); lineTo(size.width * 0.40f, size.height * 0.72f)
-            lineTo(size.width * 0.66f, size.height * 0.50f); close()
-        }
-        drawPath(p, Color.White)
-    }
+fun BigChip(text: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Button(onClick = onClick, contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
+        colors = if (selected) ButtonDefaults.colors(containerColor = Color.White, contentColor = Color.Black)
+        else ButtonDefaults.colors(containerColor = Color(0xFF2A2A2A), contentColor = Color.White),
+        modifier = modifier.padding(end = 10.dp)) { Text(text, fontSize = 18.sp, fontWeight = FontWeight.Medium) }
 }

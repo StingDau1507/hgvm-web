@@ -27,8 +27,16 @@ class Api(ctx: Context) {
     val signedIn = MutableStateFlow(false)
 
     var base: String
-        get() = if (Tunnel.configured) Tunnel.base() else (prefs.getString("server", null) ?: BuildConfig.SERVER_URL).trimEnd('/')
+        // 1.9.0 (M2): ở nhà tự chọn .244 rồi .243 (Homes); máy chủ người dùng tự đặt trong Cài đặt thì dùng đúng địa chỉ đó
+        get() = if (Tunnel.configured) Tunnel.base() else prefs.getString("server", null).let { s ->
+            if (Homes.isAuto(s)) Homes.home else s!!.trim().trimEnd('/') }
         set(v) { prefs.edit().putString("server", v.trim().trimEnd('/')).apply() }
+
+    /** Cài đặt -> "Mặc định": bỏ máy chủ tự đặt, quay về tự chọn trong nhà (.244, dự phòng .243). */
+    fun resetServer() { prefs.edit().remove("server").apply() }
+
+    /** Đang tự chọn máy chủ trong nhà (không đường hầm, không máy chủ tự đặt) -> cần thăm dò Homes. */
+    val autoHome: Boolean get() = !Tunnel.configured && Homes.isAuto(prefs.getString("server", null))
 
     @Volatile private var tokenCache: String? = null
     var token: String?
@@ -54,8 +62,12 @@ class Api(ctx: Context) {
             val req = chain.request()
             val b = req.newBuilder().header("X-HGVM", "1").header("User-Agent", "HGVM-TV/${BuildConfig.VERSION_NAME}")
             val t = token
-            if (t != null && req.url.toString().startsWith(base)) b.header("Authorization", "Bearer $t")
-            val resp = chain.proceed(b.build())
+            // token chỉ gửi tới đúng gốc (scheme + host + cổng) của máy chủ HGVM – không so tiền tố chuỗi (…:80920, ….evil.com)
+            if (t != null && Homes.trusted(req.url, base)) b.header("Authorization", "Bearer $t")
+            val resp = try { chain.proceed(b.build()) } catch (e: java.io.IOException) {
+                if (Homes.isHome(req.url) && autoHome) Homes.kick()   // địa chỉ trong nhà không trả lời -> thăm dò lại ở nền
+                throw e
+            }
             if (resp.code == 401 && t != null && req.url.encodedPath.let { it.startsWith("/api/") || it == "/tv/play" }) {
                 token = null // TV bị đăng xuất (xoá phiên trên web / đổi mật khẩu) -> về màn ghép
             }

@@ -61,4 +61,4 @@ def test_version_bumped():
     ph = (ROOT / "android-phone/app/build.gradle.kts").read_text()
     tv = (ROOT / "android-tv/app/build.gradle.kts").read_text()
     assert re.search(r"versionCode = (3[5-9]|[4-9][0-9])\b", ph), "app ĐT phải ≥ 0.9.20 (35)"   # 0.9.21 (36) ở M1
-    assert "versionCode = 45" in tv and 'versionName = "1.8.4"' in tv
+    assert re.search(r"versionCode = (4[5-9]|[5-9][0-9])\b", tv), "TV phải ≥ 1.8.4 (45)"   # 1.9.0 (46) ở nhánh tv-190
