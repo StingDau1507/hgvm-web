@@ -652,7 +652,7 @@ def _overview():
 
 
 @route("admin")
-async def admin_get(request):
+def admin_get(request):   # luồng phụ (gói ổn định 3)
     return ok(_overview())
 
 

@@ -18,7 +18,7 @@ import re
 from starlette.routing import Route
 
 from . import config, db, worker_api
-from .web import ApiError, body, ok, route
+from .web import ApiError, ok
 
 CHANNELS = {
     # tên: thư mục dưới <data>/import, file vào (web -> worker), mẫu file vào thêm, file ra (worker -> web), khả năng cần
@@ -146,29 +146,30 @@ def _holder(request, name):
     return w
 
 
-@route("public", csrf=False)
-async def api_pull(request):
+# Gói ổn định 3 (06/12/2026): kiểm worker/kênh + đọc/ghi tệp chạy trên LUỒNG PHỤ (trước đây pull đọc tệp ngay trên
+# vòng sự kiện -> web đứng 1,0–1,9 s khi luồng quét giữ CPU). Body vẫn đọc trên vòng sự kiện.
+def _pull(request, b):
     name = request.path_params["name"]
     _holder(request, name)
-    b = await body(request)
     files, delete = pull(name, b.get("have") or {})
     return ok({"files": files, "delete": delete, "spec": spec(name)})
 
 
-@route("public", csrf=False)
-async def api_ack(request):
+def _ack(request, b):
     name = request.path_params["name"]
     _holder(request, name)
-    b = await body(request)
     return ok({"removed": ack(name, b.get("acks") or {})})
 
 
-@route("public", csrf=False)
-async def api_push(request):
+def _push(request, b):
     name = request.path_params["name"]
     _holder(request, name)
-    b = await body(request)
     return ok({"written": push(name, b.get("files") or {})})
+
+
+api_pull = worker_api.offload(_pull)
+api_ack = worker_api.offload(_ack)
+api_push = worker_api.offload(_push)
 
 
 routes = [

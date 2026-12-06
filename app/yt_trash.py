@@ -141,7 +141,7 @@ async def admin_delete(request):
 
 
 @route("admin")
-async def admin_trash(request):
+def admin_trash(request):   # luồng phụ (gói ổn định 3)
     rs = db.q("""SELECT id, title_id, yt_id, title, cat, size, state, error, who, created_at, trashed_at, updated_at
                  FROM yt_deletes WHERE state IN ('queued','trashed','restore','error') OR updated_at > ?
                  ORDER BY id DESC LIMIT 300""", (db.now() - 3 * 86400,))

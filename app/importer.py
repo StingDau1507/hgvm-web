@@ -137,24 +137,47 @@ def pending(force=False):
         return out
 
 
-# ---------- quét ngay khi một lượt nhập phim xong ----------
+# ---------- quét nhanh sau khi một lượt nhập phim xong ----------
+# Gói ổn định 3 (06/12/2026): runner tự tải từ cloud ~2 phút/lượt (trigger "cloud"), mỗi lượt xong trước đây kéo theo một lượt
+# quét nhanh CẢ thư viện (15–25 s CPU trên tiến trình web) dù không nhập được gì -> web đứng. Nay: lượt nhập TỰ ĐỘNG (cloud/cron)
+# được gom lại, tối đa 1 lượt quét mỗi SCAN_GAP giây (mặc định 10 phút); lượt nhập do người bấm (admin, Telegram…) quét ngay.
+SCAN_GAP = int(os.environ.get("HGVM_IMPORT_SCAN_GAP", "600"))
+AUTO_TRIGGERS = ("cloud", "cron")
+
+
+def note_finished(pending, last):
+    """Một lượt nhập vừa xong (status.json "last") -> trạng thái chờ quét mới: "now" (quét ngay) hoặc "auto" (gom)."""
+    if pending == "now" or (last or {}).get("trigger") not in AUTO_TRIGGERS:
+        return "now"
+    return "auto"
+
+
+def scan_due(pending, last_scan, now, gap=None):
+    """Có nên bắt đầu quét chưa: có lượt nhập chưa quét, và (quét ngay, hoặc đã cách lượt quét trước >= gap)."""
+    gap = SCAN_GAP if gap is None else gap
+    return bool(pending) and (pending == "now" or now - last_scan >= gap)
+
+
 def _watch():
     from .library.scanner import ScanBusy, scanner
     seen = (status().get("last") or {}).get("finished_at")
+    pending, last_scan = None, float("-inf")
     while True:
         time.sleep(5)
         try:
-            last = (status().get("last") or {}).get("finished_at")
-            if last and last != seen:
-                seen = last
+            last = status().get("last") or {}
+            fin = last.get("finished_at")
+            if fin and fin != seen:
+                seen = fin
                 _cache["data"] = None
-                log.info("lượt nhập phim xong -> quét nhanh")
-                for _ in range(120):
-                    try:
-                        scanner.start("quick")
-                        break
-                    except ScanBusy:
-                        time.sleep(10)
+                pending = note_finished(pending, last)
+            if scan_due(pending, last_scan, time.monotonic()):
+                try:
+                    scanner.start("quick")
+                    log.info("lượt nhập phim xong -> quét nhanh (%s)", "ngay" if pending == "now" else "gom, tối đa 1 lần/%d s" % SCAN_GAP)
+                    pending, last_scan = None, time.monotonic()
+                except ScanBusy:
+                    pass   # đang quét (vd một thư mục video mới): thử lại ở vòng sau, vẫn giữ "chờ quét"
         except Exception as e:  # noqa
             log.warning("theo dõi nhập phim lỗi: %s", e)
 

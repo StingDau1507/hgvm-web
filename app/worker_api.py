@@ -18,6 +18,7 @@ import json
 import secrets
 import sys
 
+from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 from starlette.routing import Route
 
@@ -237,20 +238,19 @@ def _worker(request: Request):
     return w
 
 
-@route("public", csrf=False)
-async def api_hello(request):
+# Gói ổn định 3 (06/12/2026): mọi lời gọi worker đọc body trên vòng sự kiện (await), còn phần DB (xác thực token, nhận/gia hạn/
+# chốt việc) chạy trên LUỒNG PHỤ. Trước đây claim (đọc tới 200 việc chờ + giao dịch) chạy ngay trên vòng sự kiện và làm web đứng
+# 1,4–3,8 s khi luồng quét giữ CPU. claim vẫn nguyên tử: BEGIN IMMEDIATE trên kết nối riêng của từng luồng (db.conn()).
+def _hello(request, b):
     w = _worker(request)
-    b = await body(request)
     caps = b.get("caps")
     if isinstance(caps, dict):
         db.x("UPDATE workers SET caps=?, version=? WHERE id=?", (json.dumps(caps), str(b.get("version") or "")[:40], w["id"]))
     return ok({"id": w["id"], "name": w["name"], "lease_sec": LEASE_SEC})
 
 
-@route("public", csrf=False)
-async def api_claim(request):
+def _claim(request, b):
     w = _worker(request)
-    b = await body(request)
     kinds = b.get("kinds")
     for hook in CLAIM_HOOKS:
         hook()
@@ -258,38 +258,49 @@ async def api_claim(request):
     return ok({"job": job})
 
 
-@route("public", csrf=False)
-async def api_heartbeat(request):
+def _heartbeat(request, b):
     w = _worker(request)
-    b = await body(request)
     return ok({"lease_until": heartbeat(w, request.path_params["id"], b.get("progress"))})
 
 
-@route("public", csrf=False)
-async def api_complete(request):
+def _complete(request, b):
     w = _worker(request)
-    b = await body(request)
     complete(w, request.path_params["id"], b.get("result"))
     return ok()
 
 
-@route("public", csrf=False)
-async def api_fail(request):
+def _fail(request, b):
     w = _worker(request)
-    b = await body(request)
     return ok({"status": fail(w, request.path_params["id"], b.get("error") or "lỗi không rõ", b.get("retry", True) is not False)})
 
 
-@route("public", csrf=False)
-async def api_release(request):
+def _release(request, b):
     w = _worker(request)
-    b = await body(request)
     release(w, request.path_params["id"], min(int(b.get("delay") or 0), 3600))
     return ok()
 
 
+def offload(sync_fn):
+    """Handler worker: đọc body trên vòng sự kiện, phần còn lại (DB) trên luồng phụ."""
+    @route("public", csrf=False)
+    async def handler(request):
+        b = await body(request)
+        return await run_in_threadpool(sync_fn, request, b)
+    handler.__name__ = "api" + sync_fn.__name__
+    handler.offloaded = True
+    return handler
+
+
+api_hello = offload(_hello)
+api_claim = offload(_claim)
+api_heartbeat = offload(_heartbeat)
+api_complete = offload(_complete)
+api_fail = offload(_fail)
+api_release = offload(_release)
+
+
 @route("admin")
-async def admin_overview(request):
+def admin_overview(request):
     ws = [dict(r) for r in db.q("SELECT id, name, caps, enabled, version, last_seen_at, last_ip FROM workers ORDER BY name")]
     for w in ws:
         w["caps"] = _j(w["caps"], {})

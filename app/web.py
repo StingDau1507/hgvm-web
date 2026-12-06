@@ -1,9 +1,11 @@
 """Tiện ích chung cho các route: lỗi, xác thực, phân quyền, giới hạn tần suất."""
 import functools
+import inspect
 import json
 import time
 from collections import defaultdict, deque
 
+from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
@@ -102,25 +104,42 @@ def require_role(request: Request, role: str):
 
 
 def route(role=None, csrf=True):
-    """Bọc handler: bắt ApiError, kiểm tra CSRF header cho request ghi, phân quyền."""
+    """Bọc handler: bắt ApiError, kiểm tra CSRF header cho request ghi, phân quyền.
+
+    Handler là hàm THƯỜNG (def, không async) -> cả phần kiểm quyền lẫn handler chạy trên LUỒNG PHỤ (run_in_threadpool),
+    vòng sự kiện không phải chờ DB/tệp (gói ổn định 3, 06/12/2026). Chỉ dùng cho handler không cần đọc body (GET):
+    handler cần `await body(request)` thì giữ async và tự đưa phần nặng ra luồng phụ.
+    """
 
     def deco(fn):
+        sync = not inspect.iscoroutinefunction(fn)
+
+        def checks(request):
+            if csrf and request.method not in ("GET", "HEAD", "OPTIONS"):
+                if request.headers.get("x-hgvm") != "1":
+                    raise ApiError(403, "Thiếu header bảo vệ CSRF")
+            if role == "public":
+                pass
+            elif role in ("editor", "admin"):
+                request.state.user = require_role(request, role)
+            else:
+                request.state.user = require_user(request)
+
+        def run_sync(request):
+            checks(request)
+            return fn(request)
+
         @functools.wraps(fn)
         async def wrapper(request: Request):
             try:
-                if csrf and request.method not in ("GET", "HEAD", "OPTIONS"):
-                    if request.headers.get("x-hgvm") != "1":
-                        raise ApiError(403, "Thiếu header bảo vệ CSRF")
-                if role == "public":
-                    pass
-                elif role in ("editor", "admin"):
-                    request.state.user = require_role(request, role)
-                else:
-                    request.state.user = require_user(request)
+                if sync:
+                    return await run_in_threadpool(run_sync, request)
+                checks(request)
                 return await fn(request)
             except ApiError as e:
                 return JSONResponse({"error": e.message, "code": e.code}, status_code=e.status)
 
+        wrapper.offloaded = sync
         return wrapper
 
     return deco

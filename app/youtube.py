@@ -1157,7 +1157,7 @@ async def cancel(request):
 
 # ---------- quản trị ----------
 @route("editor")
-async def admin_list(request):
+def admin_list(request):   # luồng phụ (gói ổn định 3)
     scope = request.query_params.get("scope") or "open"
     # video thuộc lô (lưu cả danh sách) hiện gộp ở phần "Danh sách phát"; ở đây chỉ hiện video đang tải / lỗi của lô
     # + video tự từ chối vì bị chặn bản quyền / đã xoá (7 ngày, tập phim bộ thì luôn hiện) -> dán link thay thế (Facebook) ngay tại dòng lỗi

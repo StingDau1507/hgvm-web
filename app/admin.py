@@ -53,7 +53,7 @@ async def translate_kick(request):
 
 
 @route("editor")
-async def overview(request):
+def overview(request):   # luồng phụ (gói ổn định 3)
     def compute():
         c = {r["kind"]: r["n"] for r in db.q("SELECT kind, COUNT(*) n FROM titles WHERE status IN ('active','review') GROUP BY kind")}
         disks = []
@@ -88,7 +88,7 @@ async def overview(request):
                     WHERE p.started_at>? GROUP BY t.id ORDER BY n DESC LIMIT 10""", (db.now() - 30 * 86400,))],
         }
 
-    data = await run_in_threadpool(compute)
+    data = compute()
     data["sessions"] = _sessions()
     data["encoder"] = encoders.info()
     data["scan"] = {**scanner.progress, "queued": scanner.queued}
@@ -133,7 +133,7 @@ def _tun_rows():
 
 
 @route("admin")
-async def tunnel_requests(request):
+def tunnel_requests(request):   # luồng phụ (gói ổn định 3)
     now = db.now()
     rows = _tun_rows()
     for r in rows:
@@ -219,12 +219,12 @@ async def hook_scan(request):
 
 # ---------- nhập phim (auto_import.py chạy trên host) ----------
 @route("admin")
-async def import_status(request):
+def import_status(request):   # luồng phụ (gói ổn định 3)
     p = request.query_params
     name, text = importer.log_tail(p.get("log") or None)
     data = {"status": importer.status(), "log_name": name, "log": text, "logs": importer.logs()}
     if p.get("pending"):
-        data["pending"] = await run_in_threadpool(importer.pending, p.get("pending") == "refresh")
+        data["pending"] = importer.pending(p.get("pending") == "refresh")
     return ok(data)
 
 
@@ -414,7 +414,7 @@ WEEKDAY = ["CN", "T2", "T3", "T4", "T5", "T6", "T7"]
 
 
 @route("admin")
-async def user_stats(request):
+def user_stats(request):   # luồng phụ (gói ổn định 3)
     """Thống kê chi tiết 1 thành viên: tổng quan, theo ngày/giờ, thể loại, phim, lịch sử, thiết bị, đăng nhập."""
     uid = int(request.path_params["id"])
     u = db.q1("""SELECT id, username, display_name, role, is_active, created_at, last_login_at, expires_at, is_kid
@@ -563,7 +563,7 @@ async def users_defaults(request):
 
 # ---------- nhật ký lỗi ----------
 @route("admin")
-async def errors_list(request):
+def errors_list(request):   # luồng phụ (gói ổn định 3)
     p = request.query_params
     st = p.get("status") or "open"
     where, args = [], []
@@ -725,7 +725,7 @@ async def invite_delete(request):
 
 # ---------- yêu cầu phim ----------
 @route("editor")
-async def requests_all(request):
+def requests_all(request):   # luồng phụ (gói ổn định 3)
     """Yêu cầu gộp theo phim (loại + mã TMDB, hoặc tên nếu không có mã), kèm các nguồn cloud tìm được và việc tải."""
     backlog = int(request.query_params.get("scope") == "backlog")
     st = request.query_params.get("status") or ""
@@ -905,7 +905,7 @@ async def novi_confirm(request):
 
 
 @route("editor")
-async def fetch_jobs(request):
+def fetch_jobs(request):   # luồng phụ (gói ổn định 3)
     rs = db.q("SELECT * FROM fetch_jobs ORDER BY CASE WHEN status IN ('preparing','queued','copying','importing') THEN 0 ELSE 1 END, id DESC LIMIT 50")
     q = cloud.backlog_quota()
     return ok({"jobs": [_job(j) for j in rs], "runner": cloud.runner_state(),
