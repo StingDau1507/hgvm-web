@@ -105,7 +105,8 @@ fun Modifier.backTarget(): Modifier {
 }
 
 /** ▶ từ thanh trái: về phần tử vừa rời; false = không còn (đã cuộn khỏi màn) -> để Compose tự chọn. */
-fun focusBack(): Boolean = VideoNav.back?.let { try { it.requestFocus() } catch (_: Exception) { false } } ?: false
+// requestFocus() trả Unit ở Compose 1.7; thẻ đã bị gỡ (cuộn khỏi màn) -> ném IllegalStateException
+fun focusBack(): Boolean = VideoNav.back?.let { try { it.requestFocus(); true } catch (_: Exception) { false } } ?: false
 
 /** Bảng thẻ đang mở: thẻ, cách phát, và FocusRequester của thẻ để trả con trỏ về khi đóng (mục 1). */
 class MenuReq(val card: Card, val open: () -> Unit, val back: FocusRequester)

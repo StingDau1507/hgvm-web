@@ -272,7 +272,7 @@ def test_left_from_first_card_goes_to_rail():
 def test_right_from_rail_returns_to_last_item():
     t = _src("TvSections.kt")
     assert "e.type == KeyEventType.KeyDown && e.key == Key.DirectionRight && focusBack()" in t
-    assert "fun focusBack(): Boolean = VideoNav.back?.let { try { it.requestFocus() } catch (_: Exception) { false } } ?: false" in t
+    assert "fun focusBack(): Boolean = VideoNav.back?.let { try { it.requestFocus(); true } catch (_: Exception) { false } } ?: false" in t
     u = _src("Ui.kt")
     assert 'if (it.isFocused && screen == "youtube") VideoNav.back = selfFr' in u
     y = _src("YouTube.kt")
