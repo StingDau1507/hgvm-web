@@ -45,7 +45,9 @@ import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
@@ -109,6 +111,8 @@ sealed interface Screen {
     data class Remote(val id: String) : Screen
     data object PairTv : Screen
     data object YouTube : Screen
+    data object YtChannels : Screen
+    data object YtLibrary : Screen
     data object Hot : Screen
     data class YtChannel(val name: String) : Screen
     data class YtPlaylist(val id: String, val title: String, val channel: String) : Screen
@@ -322,12 +326,14 @@ fun SectionShell(section: Section) {
                 Section.Phim -> listOf(Triple(Screen.Home, "Trang chủ", Icons.Filled.Home), Triple(Screen.Search, "Tìm kiếm", Icons.Filled.Search),
                     Triple(Screen.MyList, "Danh sách", Icons.Filled.Favorite), Triple(Screen.Requests, "Yêu cầu", Icons.Filled.Star),
                     Triple(Screen.Me, "Tôi", Icons.Filled.AccountCircle))
-                Section.YouTube -> listOf(Triple(Screen.YouTube, "Video", Icons.Filled.PlayArrow), Triple(Screen.Me, "Tôi", Icons.Filled.AccountCircle))
+                // Y1: Trang chủ / Kênh / Thư viện / Tôi (chữ to hơn mục Phim)
+                Section.YouTube -> listOf(Triple(Screen.YouTube, "Trang chủ", Icons.Filled.Home), Triple(Screen.YtChannels, "Kênh", Icons.Filled.Person),
+                    Triple(Screen.YtLibrary, "Thư viện", Icons.Filled.List), Triple(Screen.Me, "Tôi", Icons.Filled.AccountCircle))
             }
             tabs.forEach { (s, l, ic) ->
                 NavigationBarItem(selected = tab == s, onClick = { stack.clear(); stack.add(s) },
                     icon = { Box { Icon(ic, l); if (s == Screen.Me && unread > 0) Dot(Modifier.align(Alignment.TopEnd)) } },
-                    label = { Text(l, fontSize = 11.sp) },
+                    label = { Text(l, fontSize = if (section == Section.YouTube) 13.sp else 11.sp, maxLines = 1) },
                     colors = NavigationBarItemDefaults.colors(selectedIconColor = Color.White, selectedTextColor = Color.White,
                         indicatorColor = Red, unselectedIconColor = Muted, unselectedTextColor = Muted))
             }
@@ -352,6 +358,8 @@ fun SectionShell(section: Section) {
                     Screen.PairTv -> PairTvScreen { stack.removeAt(stack.lastIndex) }
                     Screen.Hot -> HotScreen(::open) { stack.removeAt(stack.lastIndex) }
                     Screen.YouTube -> YouTubeScreen(if (stack.size > 1) { { stack.removeAt(stack.lastIndex) } } else null, { go(it) }, ctx.ytPlay)
+                    Screen.YtChannels -> YtChannelsScreen { go(it) }
+                    Screen.YtLibrary -> YtLibraryScreen({ go(it) }, ctx.ytPlay)
                     is Screen.YtChannel -> YtChannelScreen(top.name, { stack.removeAt(stack.lastIndex) }, { go(it) }, ctx.ytPlay)
                     is Screen.YtPlaylist -> YtPlaylistScreen(top.id, top.title, top.channel, { stack.removeAt(stack.lastIndex) }, ctx.ytPlay)
                 }

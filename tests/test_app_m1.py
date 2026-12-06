@@ -168,7 +168,8 @@ def test_switch_buttons_on_top():
     assert "if (back == null) SectionSwitch(Section.YouTube)" in y
     shell = _fn(m, "fun SectionShell(section: Section)")
     assert "BackHandler(stack.size == 1 && tab != root) { stack.clear(); stack.add(root) }" in shell
-    assert 'Section.YouTube -> listOf(Triple(Screen.YouTube, "Video", Icons.Filled.PlayArrow), Triple(Screen.Me, "Tôi"' in shell
+    # Y1 (0.9.22): nút dưới mục Video = Trang chủ / Kênh / Thư viện / Tôi – kiểm chi tiết ở test_app_y2.py
+    assert 'Section.YouTube -> listOf(Triple(Screen.YouTube, "Trang chủ", Icons.Filled.Home)' in shell and 'Triple(Screen.Me, "Tôi"' in shell
     assert shell.count('Triple(Screen.Me, "Tôi"') == 2                # "Tôi" ở cả hai mục
 
 
@@ -179,7 +180,8 @@ def test_connection_shows_address():
 
 def test_version_m1():
     g = (ROOT / "android-phone/app/build.gradle.kts").read_text()
-    assert "versionCode = 36" in g and 'versionName = "0.9.21"' in g
+    # Y1–Y2 (06/12/2026) nâng lên 0.9.22 (37) – cùng nhánh M1, chưa phát hành
+    assert "versionCode = 37" in g and 'versionName = "0.9.22"' in g
     tv = (ROOT / "android-tv/app/build.gradle.kts").read_text()
     assert "versionCode = 45" in tv and 'versionName = "1.8.4"' in tv   # M1 không đụng app TV
 
@@ -296,4 +298,5 @@ def test_no_brand_in_ui():
             if "youtube.com" in lit or "youtu.be" in lit or lit.startswith(("/", "http")):
                 continue   # đường dẫn / link, không phải chữ hiển thị
             assert "YouTube" not in lit, (f.name, lit)
-    assert 'Triple(Screen.YouTube, "Video"' in _src("MainActivity.kt")
+    # Y1: nút dưới của mục Video là "Trang chủ" (tên mục vẫn "Video" – xem test_sections_table)
+    assert 'Triple(Screen.YouTube, "Trang chủ"' in _src("MainActivity.kt")

@@ -48,6 +48,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -143,7 +145,7 @@ class YtPlay(val yt: (vid: String, title: String, channel: String?) -> Unit, val
 
 @Composable
 private fun Section(t: String, top: Int = 18) =
-    Text(t, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = top.dp, bottom = 6.dp))
+    Text(t, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = top.dp, bottom = 6.dp))
 
 @Composable
 private fun KindChips(kind: String, set: (String) -> Unit) {
@@ -171,7 +173,7 @@ fun YtCard(c: Card, modifier: Modifier = Modifier.width(200.dp), onClick: () -> 
                 Box(Modifier.fillMaxWidth(p / 100f).height(3.dp).background(Red))
             }
         }
-        Text(c.name, color = Color(0xFFDDDDDD), fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 15.sp,
+        Text(c.name, color = Color(0xFFDDDDDD), fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 18.sp,
             modifier = Modifier.padding(top = 4.dp))
     }
 }
@@ -227,10 +229,10 @@ fun YtFeedItem(thumb: String?, badge: String?, tag: String?, progress: Int?, tit
             }
         }
         Row(Modifier.fillMaxWidth().padding(start = if (full) 12.dp else 2.dp, end = if (full) 4.dp else 0.dp, top = 10.dp)) {
-            ChanAvatar(channel, 36, onChannel)
+            ChanAvatar(channel, 40, onChannel)
             Column(Modifier.weight(1f).padding(start = 12.dp, end = 4.dp)) {
-                Text(title, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 20.sp)
-                if (meta.isNotEmpty()) Text(meta, color = Muted, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 16.sp,
+                Text(title, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 22.sp)
+                if (meta.isNotEmpty()) Text(meta, color = Muted, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 18.sp,
                     modifier = Modifier.padding(top = 2.dp))
             }
             trailing?.invoke()
@@ -240,16 +242,17 @@ fun YtFeedItem(thumb: String?, badge: String?, tag: String?, progress: Int?, tit
 
 /** Video đã lưu (thẻ thư viện) theo kiểu YouTube. Phim bộ: "N tập", meta "Phim bộ". */
 @Composable
-fun YtFeedCard(c: Card, full: Boolean, modifier: Modifier = Modifier, onChannel: ((String) -> Unit)? = null, onClick: () -> Unit) {
+fun YtFeedCard(c: Card, full: Boolean, modifier: Modifier = Modifier, onChannel: ((String) -> Unit)? = null, later: Boolean = true, onClick: () -> Unit) {
     val series = c.kind == "tv"
     YtFeedItem(c.thumb ?: c.backdrop ?: c.poster, if (series && (c.episodes ?: 0) > 0) "${c.episodes} tập" else fmtLen(c.duration).ifEmpty { null },
         null, c.progress, c.name,
         if (series) listOfNotNull("Phim bộ", c.year?.toString()).joinToString(" · ") else listOfNotNull(c.channel, ago(c.added)).joinToString(" · "),
-        if (series) c.name else c.channel, full, modifier, onClick, c.channel?.let { ch -> onChannel?.let { { it(ch) } } })
+        if (series) c.name else c.channel, full, modifier, onClick, c.channel?.let { ch -> onChannel?.let { { it(ch) } } },
+        if (later && c.yt != null) ({ LaterButton(c) }) else null)   // Y2: nút "Xem sau" (chỉ video đã lưu, không phải phim bộ)
 }
 
 /** Lưới thẻ kiểu YouTube: 1 cột ảnh tràn viền trên điện thoại dọc, nhiều cột khi màn rộng. */
-private fun LazyListScope.ytFeed(list: List<Card>, cols: Int, pfx: String, onChannel: ((String) -> Unit)?, open: (Int, Card) -> Unit) {
+fun LazyListScope.ytFeed(list: List<Card>, cols: Int, pfx: String, onChannel: ((String) -> Unit)?, open: (Int, Card) -> Unit) {
     if (cols <= 1) itemsIndexed(list, key = { i, c -> "$pfx$i:${c.id}" }) { i, c -> YtFeedCard(c, true, onChannel = onChannel) { open(i, c) } }
     else itemsIndexed(list.chunked(cols), key = { i, _ -> "$pfx$i" }) { ri, row ->
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -368,6 +371,7 @@ fun YouTubeScreen(back: (() -> Unit)?, go: (Screen) -> Unit, p: YtPlay) {   // b
     LaunchedEffect(contGen) {
         try { cont = continueVideos(rows(App.api.get("/api/home"))) }
         catch (e: CancellationException) { throw e } catch (_: Exception) {}
+        try { YtLater.load() } catch (e: CancellationException) { throw e } catch (_: Exception) {}   // Y2: dấu ✓ trên nút Xem sau
     }
     LaunchedEffect(cat, reload) {
         try {
@@ -403,6 +407,8 @@ fun YouTubeScreen(back: (() -> Unit)?, go: (Screen) -> Unit, p: YtPlay) {   // b
     val asked = mine?.filter { it.optString("status") in ACTIVE }?.associateBy { it.optString("yt_id") } ?: emptyMap()
     val cols = ytCols()
     var searchOpen by rememberSaveable { mutableStateOf(false) }
+    val searchFocus = remember { FocusRequester() }
+    LaunchedEffect(searchOpen) { if (searchOpen) { delay(80); try { searchFocus.requestFocus(); kb?.show() } catch (_: Exception) {} } }
     val toChannel: (String) -> Unit = { go(Screen.YtChannel(it)) }
     Column(Modifier.statusBarsPadding()) {
         // thanh trên kiểu YouTube: ← [logo] YouTube ............ 🔍
@@ -412,18 +418,25 @@ fun YouTubeScreen(back: (() -> Unit)?, go: (Screen) -> Unit, p: YtPlay) {   // b
             } else Spacer(Modifier.width(10.dp))
             if (searchOpen || q.isNotBlank()) {
                 OutlinedTextField(q, { q = it }, placeholder = { Text("Tìm video, hoặc dán đường link video", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    singleLine = true, shape = RoundedCornerShape(24.dp),
+                    singleLine = true, shape = RoundedCornerShape(24.dp), textStyle = androidx.compose.ui.text.TextStyle(fontSize = 17.sp, color = Color.White),
                     trailingIcon = { if (searching) Text("…", color = Muted, modifier = Modifier.padding(end = 12.dp))
                         else if (q.isNotEmpty()) IconButton(onClick = { q = "" }) { Icon(Icons.Filled.Close, "Xoá", tint = Muted) } },
                     keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
                     keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { kb?.hide() }),
-                    modifier = Modifier.weight(1f).padding(end = 8.dp).height(50.dp))
+                    modifier = Modifier.weight(1f).padding(end = 8.dp).height(54.dp).focusRequester(searchFocus))
             } else {
-                Text("Video", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color.White, letterSpacing = (-0.5).sp,
+                Text("Video", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Color.White, letterSpacing = (-0.5).sp,
                     modifier = Modifier.padding(start = 6.dp).weight(1f))
                 if (back == null) SectionSwitch(Section.YouTube)   // đổi mục: về Phim
-                IconButton(onClick = { searchOpen = true }) { Icon(Icons.Filled.Search, "Tìm", tint = Color.White) }
             }
+        }
+        // Y1: ô tìm to luôn hiện (chạm -> ô nhập, bàn phím bật sẵn)
+        if (!searchOpen && q.isBlank()) Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).height(52.dp)
+            .clip(RoundedCornerShape(26.dp)).background(Color(0xFF2A2A2A)).clickable { searchOpen = true }.padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Filled.Search, null, tint = Muted, modifier = Modifier.size(26.dp))
+            Text("Tìm video, hoặc dán đường link", color = Muted, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(start = 12.dp))
         }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 90.dp)) {
             if (q.isNotBlank()) {
@@ -457,18 +470,18 @@ fun YouTubeScreen(back: (() -> Unit)?, go: (Screen) -> Unit, p: YtPlay) {   // b
                 stickyHeader(key = "chips") {
                     Row(Modifier.fillMaxWidth().background(Bg).horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Chip("Tất cả", cat == "") { cat = "" }
-                        Chip("Âm nhạc", cat == "am-nhac") { cat = "am-nhac" }
-                        Chip("Karaoke", cat == "karaoke") { cat = "karaoke" }
-                        Chip("Video", cat == "youtube-video") { cat = "youtube-video" }
-                        Chip("Phim bộ", cat == "phim-bo") { cat = "phim-bo" }
+                        BigChip("Tất cả", cat == "") { cat = "" }
+                        BigChip("Âm nhạc", cat == "am-nhac") { cat = "am-nhac" }
+                        BigChip("Karaoke", cat == "karaoke") { cat = "karaoke" }
+                        BigChip("Video", cat == "youtube-video") { cat = "youtube-video" }
+                        BigChip("Phim bộ", cat == "phim-bo") { cat = "phim-bo" }
                         if (chans.isNotEmpty() && cat != "phim-bo") {
                             Box(Modifier.width(1.dp).height(22.dp).background(Color(0xFF3A3A3A)))
                             chans.take(30).forEach { (name, _) ->
                                 Row(Modifier.clip(RoundedCornerShape(16.dp)).background(Color(0xFF2E2E2E)).clickable { toChannel(name) }
-                                    .padding(start = 4.dp, end = 12.dp, top = 3.dp, bottom = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    ChanAvatar(name, 22)
-                                    Text(name, fontSize = 13.sp, color = Color.White, maxLines = 1, modifier = Modifier.padding(start = 6.dp))
+                                    .padding(start = 6.dp, end = 14.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    ChanAvatar(name, 28)
+                                    Text(name, fontSize = 16.sp, color = Color.White, maxLines = 1, modifier = Modifier.padding(start = 6.dp))
                                 }
                             }
                         }
@@ -504,11 +517,11 @@ fun YouTubeScreen(back: (() -> Unit)?, go: (Screen) -> Unit, p: YtPlay) {   // b
                 val a = all
                 if (a != null && a.isNotEmpty()) item {
                     Text((if (cat == "phim-bo") "${a.size} phim bộ" else "${maxOf(allTotal, a.size)} video đã lưu"),
-                        color = Muted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp))
+                        color = Muted, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp))
                 }
                 when {
                     a == null -> item { Loading(Modifier.fillMaxWidth().height(80.dp)) }
-                    a.isEmpty() -> item { Text(if (cat == "phim-bo") "Chưa có phim bộ nào (quản trị gom video thành phim bộ trên web)." else "Chưa có video nào được tải về. Chạm 🔍 để tìm trên mạng.",
+                    a.isEmpty() -> item { Text(if (cat == "phim-bo") "Chưa có phim bộ nào (quản trị gom video thành phim bộ trên web)." else "Chưa có video nào được tải về. Chạm ô Tìm ở trên để tìm trên mạng.",
                         color = Muted, modifier = Modifier.padding(14.dp)) }
                     cat == "phim-bo" -> ytFeed(a, cols, "ser", null) { _, c -> go(Screen.Detail(c.id)) }
                     else -> {
@@ -796,8 +809,8 @@ fun continueVideos(rows: List<Row>): List<Card> = rows.firstOrNull { it.key == "
 fun YtCardRow(title: String, items: List<Card>, onMore: (() -> Unit)?, play: (Card, Int) -> Unit) {
     Column(Modifier.padding(top = 14.dp)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(title, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.weight(1f))
-            if (onMore != null) Text("Xem tất cả ›", fontSize = 13.sp, color = Muted, modifier = Modifier.clickable(onClick = onMore).padding(4.dp))
+            Text(title, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.weight(1f))
+            if (onMore != null) Text("Xem tất cả ›", fontSize = 15.sp, color = Muted, modifier = Modifier.clickable(onClick = onMore).padding(4.dp))
         }
         LazyRow(contentPadding = PaddingValues(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             itemsIndexed(items, key = { _, c -> c.id }) { i, c -> YtCard(c, Modifier.width(200.dp)) { play(c, i) } }
