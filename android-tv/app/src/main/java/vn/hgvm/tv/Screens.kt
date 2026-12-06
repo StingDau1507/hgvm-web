@@ -166,10 +166,12 @@ fun HomeScreen(nav: Nav, play: (String, String?, Double?, String) -> Unit) {
 
 @Composable
 fun TopBar(nav: Nav) {
+    // 1.9.3: chữ "HGVM" đứng NGOÀI phần cuộn ngang (trước đây cuộn theo nút -> chữ H bị cắt sau khi bấm "Video")
+    Row(Modifier.padding(start = 48.dp, top = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+    Text("HGVM", color = Red, fontSize = 24.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(end = 18.dp))
     // cuộn ngang được: nhiều nút + nút Cập nhật vẫn không tràn trên màn hình nhỏ
-    Row(Modifier.horizontalScroll(rememberScrollState()).padding(start = 48.dp, top = 20.dp, end = 48.dp),
+    Row(Modifier.horizontalScroll(rememberScrollState()).padding(end = 48.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text("HGVM", color = Red, fontSize = 24.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(end = 18.dp))
         Pill("Tìm kiếm") { nav.go(Screen.Search) }
         Pill("Phim lẻ") { nav.go(Screen.Browse("movie", "Phim lẻ")) }
         Pill("Phim bộ") { nav.go(Screen.Browse("tv", "Phim bộ")) }
@@ -184,6 +186,7 @@ fun TopBar(nav: Nav) {
         val who by Profiles.current.collectAsState()
         if (nProfiles > 1) Pill("👤 ${who ?: "Hồ sơ"}") { nav.go(Screen.Profiles) }
         Pill("Cài đặt") { nav.go(Screen.Settings) }
+    }
     }
 }
 

@@ -38,6 +38,8 @@ const val MODE_LATER = "later"
 const val MODE_WATCHED = "watched"
 const val LATER_EMPTY = "Chưa có video nào. Giữ OK trên video để thêm vào Xem sau"
 const val WATCHED_EMPTY = "Chưa xem video nào."
+/** Phần thanh trái mở rộng đè lên nội dung (nội dung đã lùi RAIL_COLLAPSED). */
+const val EMPTY_TEXT_START_DP = RAIL_EXPANDED - RAIL_COLLAPSED
 
 /** Xem sau: danh sách /api/watchlist, chỉ video (đã lưu hoặc phim bộ gom từ video). */
 fun laterVideos(all: List<Card>): List<Card> = all.filter { it.isYt }
@@ -91,8 +93,9 @@ fun VideoListScreen(kind: String, nav: Nav, playLib: (String, String?, Double?, 
             val a = items
             when {
                 a == null -> item { Text("Đang tải…", color = Color.Gray, fontSize = 20.sp) }
+                // 1.9.3: danh sách trống -> con trỏ ở thanh trái (mở rộng, đè lên nội dung) -> đẩy câu hướng dẫn ra ngoài vùng đè
                 a.isEmpty() -> item { Text(if (later) LATER_EMPTY else WATCHED_EMPTY, color = Color(0xFFCCCCCC), fontSize = 22.sp,
-                    modifier = Modifier.padding(top = 24.dp)) }
+                    modifier = Modifier.padding(top = 24.dp, start = EMPTY_TEXT_START_DP.dp)) }
                 else -> itemsIndexed(a.chunked(YT_COLS), key = { i, _ -> "$kind-$i" }) { ri, row ->
                     Row(horizontalArrangement = Arrangement.spacedBy(18.dp), modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp, horizontal = 4.dp)) {
                         row.forEachIndexed { ci, c ->

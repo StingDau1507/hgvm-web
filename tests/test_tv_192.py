@@ -18,7 +18,7 @@ def _src(name):
 
 def test_version_192():
     g = (ROOT / "android-tv/app/build.gradle.kts").read_text(encoding="utf-8")
-    assert "versionCode = 48" in g and 'versionName = "1.9.2"' in g
+    assert re.search(r"versionCode = (4[89]|[5-9][0-9])\b", g)   # 1.9.2 (48); 1.9.3 (49) – test_tv_193
 
 
 # ---------------- (1) B8 ----------------
