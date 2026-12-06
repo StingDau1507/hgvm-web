@@ -11,6 +11,7 @@ Trạng thái sub_nas: queued -> written -> linked | trash -> trashed (xoá dòn
 import json
 import logging
 import os
+import threading
 
 from . import config, db, subsync
 
@@ -146,9 +147,10 @@ def export():
                     "root_key": r["root_key"], "video": r["rel_path"], "target": r["rel"],
                     "src": f"subs/out/{r['file_id']}.{r['kind']}.srt"})
     p = os.path.join(_dir(), "ops.json")
-    with open(p + ".tmp", "w", encoding="utf-8") as fo:
+    tmp = f"{p}.{threading.get_ident()}.tmp"   # tệp tạm riêng mỗi luồng (gói ổn định 2: scheduler chạy trên luồng phụ)
+    with open(tmp, "w", encoding="utf-8") as fo:
         json.dump({"updated": db.now(), "trash_days": TRASH_DAYS, "ops": ops}, fo, ensure_ascii=False)
-    os.replace(p + ".tmp", p)
+    os.replace(tmp, p)
 
 
 def _rescan(title_id):

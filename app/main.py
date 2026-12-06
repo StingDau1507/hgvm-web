@@ -134,6 +134,35 @@ def spa(request):
     return FileResponse(index, headers={"Cache-Control": "no-cache"})
 
 
+def minute_tasks():
+    """Tác vụ đồng bộ mỗi phút của scheduler – chạy trên luồng phụ (asyncio.to_thread), KHÔNG trên vòng sự kiện.
+    Điều kiện để một tác vụ nằm ở đây (kiểm 06/12/2026, docs/c6-runbook.md "Gói ổn định 2"): không dùng asyncio/vòng sự kiện,
+    DB qua db.* (kết nối riêng mỗi luồng – db._local), trạng thái trong bộ nhớ chỉ là cờ/khoá đã dùng chung với luồng nền.
+    Các tác vụ chạy TUẦN TỰ như cũ (một luồng, chờ xong mới ngủ 60 s) -> không bao giờ hai lượt chồng nhau."""
+    try:
+        backup.maybe_run()  # sao lưu DB hằng ngày (HGVM_BACKUP_HOUR, mặc định 4 giờ sáng)
+        notify.check_nas()  # Telegram khi ổ Xpen mất kết nối / có lại
+    except Exception:  # noqa
+        log.exception("backup/notify")
+    try:
+        charts.maybe_refresh()  # bảng xếp hạng nền tảng (12 giờ/lần, luồng nền)
+        theatrical.maybe_refresh()  # phim chiếu rạp 12 tháng (12 giờ/lần)
+        viet.maybe_audit()  # kiểm tra tiếng Việt các file mới/chưa kiểm tra
+        discover.maybe_refresh()  # kho phim TMDB cho mục Khám phá (7 ngày/lần) + khớp nguồn cloud
+        cloud.maybe_refresh()  # chỉ mục nguồn cloud (12 giờ/lần) + tìm nguồn cho yêu cầu mới (luồng nền)
+        if cloud.sync_state():  # việc tải từ cloud vừa xong -> yêu cầu chuyển "Đã có"
+            wishes.fulfill()
+        aio_fetch.mark_burned()  # Vietsub dính trên hình / thuyết minh không nhãn của phim tải từ AIOStreams
+        viet.ingest_detect()  # kết quả nghe thử/OCR tiếng Việt (tools/videtect)
+        subnas.tick()  # phụ đề Việt xử lý xong -> runner chép ra NAS cạnh video, quét lại
+        aio_fetch.requeue_failed()  # yêu cầu kẹt vì việc tải AIOStreams lỗi -> tìm nguồn lại
+        yt_play.cookie_tick()  # cookie YouTube: 6 giờ/lần giữ phiên + báo Telegram khi hỏng
+        youtube.tick()  # YouTube: trạng thái tải của runner -> quét -> "Đã có"
+        cleanup.tick()  # dọn phim đã xem (phim tải theo yêu cầu, nhiều nguồn) – tính lại mỗi giờ
+    except Exception:  # noqa
+        log.exception("charts")
+
+
 async def scheduler():
     """Quét nhanh theo chu kỳ, quét đầy đủ mỗi đêm."""
     await asyncio.sleep(8)
@@ -164,27 +193,11 @@ async def scheduler():
         except Exception:  # noqa
             log.exception("scheduler")
         try:
-            backup.maybe_run()  # sao lưu DB hằng ngày (HGVM_BACKUP_HOUR, mặc định 4 giờ sáng)
-            notify.check_nas()  # Telegram khi ổ Xpen mất kết nối / có lại
+            # gói ổn định 2 (06/12/2026): các tác vụ đồng bộ mỗi phút chạy trên LUỒNG PHỤ – trước đây chạy thẳng trên vòng
+            # sự kiện, chặn MỌI request (kể cả /healthz) 1–4,5 s mỗi phút (loopwatch đo 06/12 07:21–07:38).
+            await asyncio.to_thread(minute_tasks)
         except Exception:  # noqa
-            log.exception("backup/notify")
-        try:
-            charts.maybe_refresh()  # bảng xếp hạng nền tảng (12 giờ/lần, luồng nền)
-            theatrical.maybe_refresh()  # phim chiếu rạp 12 tháng (12 giờ/lần)
-            viet.maybe_audit()  # kiểm tra tiếng Việt các file mới/chưa kiểm tra
-            discover.maybe_refresh()  # kho phim TMDB cho mục Khám phá (7 ngày/lần) + khớp nguồn cloud
-            cloud.maybe_refresh()  # chỉ mục nguồn cloud (12 giờ/lần) + tìm nguồn cho yêu cầu mới (luồng nền)
-            if cloud.sync_state():  # việc tải từ cloud vừa xong -> yêu cầu chuyển "Đã có"
-                wishes.fulfill()
-            aio_fetch.mark_burned()  # Vietsub dính trên hình / thuyết minh không nhãn của phim tải từ AIOStreams
-            viet.ingest_detect()  # kết quả nghe thử/OCR tiếng Việt (tools/videtect)
-            subnas.tick()  # phụ đề Việt xử lý xong -> runner chép ra NAS cạnh video, quét lại
-            aio_fetch.requeue_failed()  # yêu cầu kẹt vì việc tải AIOStreams lỗi -> tìm nguồn lại
-            yt_play.cookie_tick()  # cookie YouTube: 6 giờ/lần giữ phiên + báo Telegram khi hỏng
-            youtube.tick()  # YouTube: trạng thái tải của runner -> quét -> "Đã có"
-            cleanup.tick()  # dọn phim đã xem (phim tải theo yêu cầu, nhiều nguồn) – tính lại mỗi giờ
-        except Exception:  # noqa
-            log.exception("charts")
+            log.exception("minute_tasks")
         await asyncio.sleep(60)
 
 

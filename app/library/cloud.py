@@ -1354,9 +1354,10 @@ def export_queue():
         jobs.append({"id": j["id"], "kind": j["kind"], "backlog": bool(j["backlog"]), "source": j["source"], "rel": j["rel"], "category": j["category"],
                      "dest_name": j["dest_name"], "files": json.loads(j["files"])})
     path = os.path.join(fetch_dir(), "queue.json")
-    with open(path + ".tmp", "w", encoding="utf-8") as f:
+    tmp = f"{path}.{threading.get_ident()}.tmp"   # tệp tạm riêng mỗi luồng (gói ổn định 2)
+    with open(tmp, "w", encoding="utf-8") as f:
         json.dump({"updated": db.now(), "jobs": jobs}, f, ensure_ascii=False)
-    os.replace(path + ".tmp", path)
+    os.replace(tmp, path)
 
 
 def sync_state():

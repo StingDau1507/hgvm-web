@@ -265,7 +265,8 @@ def yt_dir():
 
 
 def _write_json(path, data):
-    tmp = path + ".tmp"
+    # tệp tạm riêng mỗi luồng: scheduler (luồng phụ) và handler quản trị (vòng sự kiện) có thể ghi cùng lúc (gói ổn định 2)
+    tmp = f"{path}.{threading.get_ident()}.tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False)
     os.replace(tmp, path)
@@ -325,8 +326,15 @@ def _export_jobs(jobs):
 
 def _api_state():
     """Trạng thái việc từ bảng jobs theo đúng dạng state.json của runner kiểu file (tick() dùng chung)."""
+    # Gói ổn định 2 (06/12/2026): trước đây đọc + giải JSON MỌI việc yt.fetch (1.535 dòng, đa số 'queued' hoặc 'done' từ lâu)
+    # mỗi phút. tick() chỉ dùng kết quả của yêu cầu đang approved/downloading (vòng chính) và importing (quét lại) – việc
+    # 'queued' bị bỏ qua (không có trạng thái) -> chỉ đọc việc running/done/failed của đúng các yêu cầu đó. Kết quả với các
+    # yêu cầu này GIỐNG HỆT bản cũ (cùng ORDER BY id: việc mới hơn đè việc cũ).
     out = {}
-    for r in db.q("SELECT * FROM jobs WHERE kind=? AND status<>'cancelled' ORDER BY id", (YT_JOB,)):
+    for r in db.q("""SELECT * FROM jobs WHERE kind=? AND status IN ('running','done','failed')
+                     AND CAST(json_extract(payload, '$.id') AS INTEGER) IN
+                         (SELECT id FROM yt_requests WHERE status IN ('approved','downloading','importing'))
+                     ORDER BY id""", (YT_JOB,)):
         try:
             p = json.loads(r["payload"] or "{}")
             res = json.loads(r["result"] or "{}") if r["result"] else {}
@@ -1284,26 +1292,32 @@ def tick():
             continue  # việc cũ (trước lần duyệt lại) -> bỏ qua
         s = js.get("status")
         if s == "downloading":
-            db.x("UPDATE yt_requests SET status='downloading', progress=?, updated_at=? WHERE id=?", (js.get("progress"), db.now(), r["id"]))
+            db.x("UPDATE yt_requests SET status='downloading', progress=?, updated_at=? WHERE id=? AND status IN ('approved','downloading')",
+                 (js.get("progress"), db.now(), r["id"]))
         elif s == "done" and js.get("path"):
-            db.x("UPDATE yt_requests SET status='importing', progress=100, error=NULL, updated_at=? WHERE id=?", (db.now(), r["id"]))
+            # điều kiện trạng thái: tick chạy trên luồng phụ – quản trị có thể vừa từ chối/xoá yêu cầu sau lúc đọc r
+            if not db.x("UPDATE yt_requests SET status='importing', progress=100, error=NULL, updated_at=? WHERE id=? "
+                        "AND status IN ('approved','downloading')", (db.now(), r["id"])).rowcount:
+                continue
             _scan(js["path"])
             changed = True
         elif s == "error":
             err = (js.get("error") or "Lỗi tải")[:500]
             if RE_BLOCKED.search(err):   # YouTube chặn ở VN / đã gỡ: tải lại vô ích -> nhớ để lần sau bỏ qua, tự từ chối
                 skip_add(r["yt_id"], "blocked", r["title"], err)
-                db.x("UPDATE yt_requests SET status='rejected', error=?, decided_by='tự động', updated_at=? WHERE id=?",
-                     ("Bị chặn ở Việt Nam (bản quyền) – không tải được", db.now(), r["id"]))
+                db.x("UPDATE yt_requests SET status='rejected', error=?, decided_by='tự động', updated_at=? WHERE id=? "
+                     "AND status IN ('approved','downloading')", ("Bị chặn ở Việt Nam (bản quyền) – không tải được", db.now(), r["id"]))
             else:
-                db.x("UPDATE yt_requests SET status='error', error=?, updated_at=? WHERE id=?", (err, db.now(), r["id"]))
+                db.x("UPDATE yt_requests SET status='error', error=?, updated_at=? WHERE id=? AND status IN ('approved','downloading')",
+                     (err, db.now(), r["id"]))
             changed = True
     # đã tải xong -> chờ bộ quét nhận vào thư viện
     for r in db.q("SELECT * FROM yt_requests WHERE status='importing'"):
         tid = _available(r["yt_id"]) or (r["alt_id"] and _available(r["alt_id"]))   # tải được từ nguồn thay thế
         if tid:
-            db.x("UPDATE yt_requests SET status='ready', title_id=?, updated_at=? WHERE id=?", (tid, db.now(), r["id"]))
-            notify.send("requests", f"✅ YouTube đã có: {r['title'][:120]}")
+            if db.x("UPDATE yt_requests SET status='ready', title_id=?, updated_at=? WHERE id=? AND status='importing'",
+                    (tid, db.now(), r["id"])).rowcount:
+                notify.send("requests", f"✅ YouTube đã có: {r['title'][:120]}")
         elif db.now() - r["updated_at"] > 120:
             js = (st.get("jobs") or {}).get(str(r["id"])) or {}
             if js.get("path") and _scan(js["path"]):
