@@ -229,7 +229,7 @@ def test_layout_fits_960dp():
     assert 260 <= cd <= 280 and "width = YT_CARD_DP.dp" in y
     assert "360.dp" not in y and "300.dp" not in y
     # ô tìm vừa khung (không tràn 960 dp)
-    assert "Box(Modifier.width(560.dp)" in y
+    assert "fr, 560.dp, 22.sp, Modifier.backTarget()" in y   # 1.9.4: TvSearchField rộng 560 dp
 
 
 def test_search_not_autofocused():
@@ -340,7 +340,7 @@ def test_big_text_and_three_columns():
     assert "fun BigChip(" in u and "fontSize = 18.sp" in u
     for c in ('"Tất cả", cat == ""', '"Âm nhạc"', '"Karaoke"', '"Video nhiều tập", cat == "phim-bo"'):
         assert "BigChip(" + c in y, c
-    assert "fontSize = 22.sp" in y   # ô tìm
+    assert "560.dp, 22.sp" in y   # ô tìm (TvSearchField, 1.9.4)
 
 
 def test_continue_row():

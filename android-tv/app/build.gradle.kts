@@ -22,8 +22,8 @@ android {
         applicationId = "vn.hgvm.tv"
         minSdk = 26
         targetSdk = 35
-        versionCode = 49
-        versionName = "1.9.3"
+        versionCode = 50
+        versionName = "1.9.4"
         buildConfigField("String", "SERVER_URL", "\"$serverUrl\"")
     }
     signingConfigs {

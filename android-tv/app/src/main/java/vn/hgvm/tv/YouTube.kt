@@ -188,7 +188,10 @@ fun YouTubeScreen(nav: Nav, playYt: (String, String, String?) -> Unit, playLib: 
     val voiceHeard by VoiceSearch.heard.collectAsState()
     LaunchedEffect(voiceHeard) {
         val h = voiceHeard ?: return@LaunchedEffect
-        if (h.first > VoiceSearch.videoHandled) { VoiceSearch.videoHandled = h.first; showSearch = true; searchOwnsFocus = true; q = h.second }
+        if (h.first > VoiceSearch.videoHandled) {
+            VoiceSearch.videoHandled = h.first; showSearch = true; searchOwnsFocus = true; q = cleanVoice(h.second)
+            openSearchField(listState, { fieldFocused }) { fr.requestFocus() }   // 1.9.4: không để mất con trỏ sau khi nói
+        }
     }
     // thanh trái "Trang chủ" -> đóng ô tìm, về "Tất cả", con trỏ ở thẻ đầu
     val homeSignal = rememberHomeSignal()
@@ -220,24 +223,14 @@ fun YouTubeScreen(nav: Nav, playYt: (String, String, String?) -> Unit, playLib: 
             }
             item {
                 if (showSearch || q.isNotBlank()) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 6.dp)) {
-                    var tfFocus by remember { mutableStateOf(false) }
-                    Box(Modifier.width(560.dp).background(if (tfFocus) Color(0xFF444444) else Color(0xFF2A2A2A), RoundedCornerShape(8.dp))) {
-                        BasicTextField(value = q, onValueChange = { q = it }, singleLine = true,
-                            textStyle = TextStyle(color = Color.White, fontSize = 22.sp), cursorBrush = SolidColor(Color.White),
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search, showKeyboardOnFocus = false),
-                            keyboardActions = KeyboardActions(onSearch = { kb?.hide(); try { if (lib.isNotEmpty() || (q.isBlank() && !all.isNullOrEmpty())) libFr.requestFocus() else if (!res.isNullOrEmpty()) firstFr.requestFocus() } catch (_: Exception) {} }),
-                            modifier = Modifier.fillMaxWidth().padding(16.dp).focusRequester(fr).backTarget()
-                                .onFocusChanged { tfFocus = it.isFocused; fieldFocused = it.isFocused }
-                                .okShowsKeyboard(kb)
-                                .tvFieldNav {
-                                    try { if (lib.isNotEmpty() || (q.isBlank() && !all.isNullOrEmpty())) libFr.requestFocus() else if (!res.isNullOrEmpty()) firstFr.requestFocus() else return@tvFieldNav false; true }
-                                    catch (_: Exception) { false }
-                                },
-                            decorationBox = { inner ->
-                                if (q.isEmpty()) Text("🔍  Tìm video, bài hát, ca sĩ", color = Color.Gray, fontSize = 22.sp)
-                                inner()
-                            })
-                    }
+                    // 1.9.4: ô 2 trạng thái (bộ gõ chỉ bật khi bấm OK; ◀/▶ đi ra thanh trái / nút 🎤)
+                    TvSearchField(q, { q = it }, "🔍  Tìm video, bài hát, ca sĩ", fr, 560.dp, 22.sp, Modifier.backTarget(),
+                        onFocus = { fieldFocused = it },
+                        onSubmit = { try { if (lib.isNotEmpty() || (q.isBlank() && !all.isNullOrEmpty())) { libFr.requestFocus(); true } else if (!res.isNullOrEmpty()) { firstFr.requestFocus(); true } else false } catch (_: Exception) { false } },
+                        onDown = {
+                            try { if (lib.isNotEmpty() || (q.isBlank() && !all.isNullOrEmpty())) libFr.requestFocus() else if (!res.isNullOrEmpty()) firstFr.requestFocus() else return@TvSearchField false; true }
+                            catch (_: Exception) { false }
+                        })
                     MicButton()
                     if (searching) Text("  Đang tìm…", color = Color.Gray)
                 }
@@ -293,8 +286,11 @@ fun YouTubeScreen(nav: Nav, playYt: (String, String, String?) -> Unit, playLib: 
                     val (libSt, libMod) = rememberRowRestore("youtube", lib.map { it.id })
                     LazyRow(state = libSt, modifier = libMod, horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(vertical = 14.dp, horizontal = 6.dp)) {
                         itemsIndexed(lib, key = { _, c -> "l" + c.id }) { i, c ->
-                            YtCard(c, "youtube", modifier = if (i == 0) Modifier.focusRequester(libFr) else Modifier) {
-                                YtQueue.cards(lib, i, "Đã lưu"); playLib(it.id, null, null, it.name) }
+                            // 1.9.4 (C4): giữ OK ở thẻ kết quả tìm cũng mở bảng (trước đây thẻ hàng này không có onMenu)
+                            val open = { YtQueue.cards(lib, i, "Đã lưu"); playLib(c.id, null, null, c.name) }
+                            YtCard(c, "youtube", modifier = if (i == 0) Modifier.focusRequester(libFr) else Modifier,
+                                onFocusChange = ::videoFocus,
+                                onMenu = if (c.yt != null) ({ _: Card, fr2: FocusRequester -> menu = MenuReq(c, open, fr2) }) else null) { open() }
                         }
                     }
                     val p = pl

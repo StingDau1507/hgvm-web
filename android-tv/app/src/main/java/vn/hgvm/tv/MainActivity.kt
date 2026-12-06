@@ -62,6 +62,32 @@ class MainActivity : ComponentActivity() {
         OpenTitle.go = { nav.go(Screen.Detail(it)) }   // video YouTube đã thành tập phim bộ -> trang phim bộ
         VoiceSearch.starter = { startVoice() }
         setContent { HgvmTheme { Root() } }
+        handleSearchIntent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleSearchIntent(intent)
+    }
+
+    /** 1.9.4: từ tìm kiếm chung của TV – chọn một kết quả HGVM (VIEW hgvm://open/..) hoặc gửi câu tìm (SEARCH). */
+    private fun handleSearchIntent(i: Intent?) {
+        if (i == null || !App.api.signedIn.value) return
+        when (i.action) {
+            Intent.ACTION_SEARCH -> {
+                val q = cleanVoice(i.getStringExtra(android.app.SearchManager.QUERY).orEmpty())
+                if (q.isEmpty()) return
+                if (nav.section != AppSection.Phim) nav.switchTo(AppSection.Phim)
+                if (nav.stack.lastOrNull() != Screen.Search) nav.go(Screen.Search)
+                VoiceSearch.deliver(q)
+            }
+            Intent.ACTION_VIEW -> {
+                val (k, id) = parseOpen(i.dataString) ?: return
+                val label = i.getStringExtra(android.app.SearchManager.USER_QUERY).orEmpty()
+                if (k == "y") play(id, null, null, label) else nav.go(Screen.Detail(id))
+            }
+        }
     }
 
     fun play(titleId: String, episodeId: String?, start: Double?, label: String) {
@@ -120,6 +146,8 @@ class MainActivity : ComponentActivity() {
     // ---------- nhận giọng nói (1.9.3) ----------
     private var recognizer: android.speech.SpeechRecognizer? = null
     private val micPerm = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { ok ->
+        // OK "Cho phép" trên hộp hỏi quyền: phần UP lọt xuống app làm phát nhầm video (1.9.3) -> nuốt OK trong 0,8 s
+        KeyGate.muteOkUntil = android.os.SystemClock.uptimeMillis() + 800
         if (ok) listenRecognizer() else listenIntent()
     }
     private val voiceIntent = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { r ->

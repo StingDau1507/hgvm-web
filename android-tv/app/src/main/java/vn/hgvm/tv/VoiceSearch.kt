@@ -13,7 +13,16 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.platform.SoftwareKeyboardController
+import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Button
@@ -76,10 +85,89 @@ suspend fun openSearchField(list: LazyListState, focused: () -> Boolean, request
     return false
 }
 
-/** Ô tìm: bàn phím ảo KHÔNG tự bật khi nhận con trỏ; bấm OK vào ô mới bật. */
-fun Modifier.okShowsKeyboard(kb: SoftwareKeyboardController?): Modifier = onPreviewKeyEvent { e ->
-    if (e.type == KeyEventType.KeyUp && (e.key == Key.DirectionCenter || e.key == Key.Enter || e.key == Key.NumPadEnter)) kb?.show()
-    false
+/** Từ đầu câu nói bị bỏ trước khi tìm ("phim Mai" -> "Mai"; "tìm karaoke Hà Anh Tuấn" -> "karaoke Hà Anh Tuấn"). */
+val VOICE_LEAD = listOf("tìm kiếm", "tìm giúp", "tìm cho tôi", "tìm", "cho tôi xem", "cho xem", "mở", "xem", "phát", "bật", "phim")
+
+fun cleanVoice(t: String): String {
+    var s = t.trim()
+    var changed = true
+    while (changed) {
+        changed = false
+        for (w in VOICE_LEAD) {
+            if (s.length > w.length && s.lowercase().startsWith("$w ")) { s = s.substring(w.length).trim(); changed = true; break }
+        }
+    }
+    return s
+}
+
+/**
+ * 1.9.4: ô tìm 2 trạng thái – lý do: trên XGIMI bộ gõ TỰ bật khi ô NHẬP nhận con trỏ (showKeyboardOnFocus=false không đủ, 1.9.3
+ * mInputShown=true ở cả 7 ca) và ◀/▶ chỉ dời con trỏ chữ.
+ *  - Thường: ô "giả" (Box focusable, chỉ hiện chữ) – D-pad đi qua bình thường, KHÔNG có bộ gõ;
+ *  - Bấm OK: chuyển sang ô nhập thật + bật bàn phím; Tìm/▼/Back/mất con trỏ -> về ô thường.
+ */
+@Composable
+fun TvSearchField(value: String, onValue: (String) -> Unit, placeholder: String, fr: androidx.compose.ui.focus.FocusRequester,
+                  width: androidx.compose.ui.unit.Dp, fontSize: androidx.compose.ui.unit.TextUnit, modifier: Modifier = Modifier,
+                  onFocus: (Boolean) -> Unit = {}, onSubmit: () -> Boolean, onDown: () -> Boolean) {
+    var editing by remember { mutableStateOf(false) }
+    var back by remember { mutableStateOf(false) }          // rời ô nhập mà chưa có chỗ khác nhận con trỏ -> về ô thường
+    var focused by remember { mutableStateOf(false) }
+    var editHad by remember { mutableStateOf(false) }
+    val kb = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    val editFr = remember { androidx.compose.ui.focus.FocusRequester() }
+    fun leave(returnFocus: Boolean) { kb?.hide(); back = returnFocus; editHad = false; editing = false }
+    androidx.activity.compose.BackHandler(enabled = editing) { leave(true) }
+    LaunchedEffect(editing) {
+        if (editing) { delay(30); try { editFr.requestFocus() } catch (_: Exception) {}; delay(60); kb?.show() }
+        else if (back) { back = false; delay(30); try { fr.requestFocus() } catch (_: Exception) {} }
+    }
+    val pad = Modifier.padding(16.dp)
+    androidx.compose.foundation.layout.Box(Modifier.width(width).background(
+        if (focused) androidx.compose.ui.graphics.Color(0xFF444444) else androidx.compose.ui.graphics.Color(0xFF2A2A2A),
+        androidx.compose.foundation.shape.RoundedCornerShape(8.dp))) {
+        if (!editing) {
+            androidx.compose.foundation.layout.Box(modifier.fillMaxWidth().focusRequester(fr)
+                .onFocusChanged { focused = it.isFocused; onFocus(it.isFocused) }
+                .onPreviewKeyEvent { e ->
+                    val ok = e.key == Key.DirectionCenter || e.key == Key.Enter || e.key == Key.NumPadEnter
+                    when {
+                        ok && e.type == KeyEventType.KeyDown -> true
+                        ok && e.type == KeyEventType.KeyUp -> { editing = true; true }
+                        e.type == KeyEventType.KeyDown && e.key == Key.DirectionDown -> onDown()
+                        else -> false
+                    }
+                }
+                .focusable().then(pad)) {
+                Text(value.ifEmpty { placeholder }, fontSize = fontSize, maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    color = if (value.isEmpty()) androidx.compose.ui.graphics.Color.Gray else androidx.compose.ui.graphics.Color.White)
+            }
+        } else {
+            androidx.compose.foundation.text.BasicTextField(value = value, onValueChange = onValue, singleLine = true,
+                textStyle = androidx.compose.ui.text.TextStyle(color = androidx.compose.ui.graphics.Color.White, fontSize = fontSize),
+                cursorBrush = androidx.compose.ui.graphics.SolidColor(androidx.compose.ui.graphics.Color.White),
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
+                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { leave(false); if (!onSubmit()) back = true }),
+                modifier = Modifier.fillMaxWidth().focusRequester(editFr)
+                    .onFocusChanged {
+                        focused = it.isFocused; onFocus(it.isFocused)
+                        if (it.isFocused) editHad = true else if (editHad) leave(false)   // con trỏ đi nơi khác -> thôi nhập
+                    }
+                    .onPreviewKeyEvent { e ->
+                        if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                        when (e.key) {
+                            Key.DirectionDown -> { leave(false); if (!onDown()) back = true; true }
+                            Key.DirectionUp -> { leave(true); true }
+                            else -> false
+                        }
+                    }.then(pad),
+                decorationBox = { inner ->
+                    if (value.isEmpty()) Text(placeholder, color = androidx.compose.ui.graphics.Color.Gray, fontSize = fontSize)
+                    inner()
+                })
+        }
+    }
 }
 
 /** Nút 🎤 cạnh ô tìm. */

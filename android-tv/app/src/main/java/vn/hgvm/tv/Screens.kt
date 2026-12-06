@@ -170,7 +170,11 @@ fun TopBar(nav: Nav) {
     Row(Modifier.padding(start = 48.dp, top = 20.dp), verticalAlignment = Alignment.CenterVertically) {
     Text("HGVM", color = Red, fontSize = 24.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(end = 18.dp))
     // cuộn ngang được: nhiều nút + nút Cập nhật vẫn không tràn trên màn hình nhỏ
-    Row(Modifier.horizontalScroll(rememberScrollState()).padding(end = 48.dp),
+    // 1.9.4: hàng nút giữ vị trí cuộn sau khi rời (vd. về từ mục Video) -> nút "Tìm kiếm" bị cắt thành "kiếm"; nay về đầu khi rời hàng
+    val topScroll = rememberScrollState()
+    var topHad by remember { mutableStateOf(false) }
+    LaunchedEffect(topHad) { if (!topHad && topScroll.value != 0) topScroll.scrollTo(0) }
+    Row(Modifier.onFocusChanged { topHad = it.hasFocus }.horizontalScroll(topScroll).padding(end = 24.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
         Pill("Tìm kiếm") { nav.go(Screen.Search) }
         Pill("Phim lẻ") { nav.go(Screen.Browse("movie", "Phim lẻ")) }
@@ -394,36 +398,18 @@ fun SearchScreen(nav: Nav) {
     val voiceHeard by VoiceSearch.heard.collectAsState()
     LaunchedEffect(voiceHeard) {
         val h = voiceHeard ?: return@LaunchedEffect
-        if (h.first > VoiceSearch.phimHandled) { VoiceSearch.phimHandled = h.first; q = h.second }
+        if (h.first > VoiceSearch.phimHandled) {
+            VoiceSearch.phimHandled = h.first; q = cleanVoice(h.second)
+            delay(60); try { fr.requestFocus() } catch (_: Exception) {}   // 1.9.4: không để mất con trỏ sau khi nói
+        }
     }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.padding(start = 48.dp, top = 24.dp, end = 48.dp, bottom = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Tìm kiếm", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.padding(end = 24.dp))
-            var tfFocus by remember { mutableStateOf(false) }
-            Box(Modifier.width(520.dp).background(if (tfFocus) Color(0xFF444444) else Color(0xFF2A2A2A), RoundedCornerShape(8.dp))) {
-                BasicTextField(value = q, onValueChange = { q = it }, singleLine = true,
-                    textStyle = TextStyle(color = Color.White, fontSize = 20.sp), cursorBrush = SolidColor(Color.White),
-                    // 1.9.3: bàn phím chỉ bật khi bấm OK vào ô (không che màn hình / không chen lúc đang nghe giọng nói)
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search, showKeyboardOnFocus = false),
-                    // nút Tìm trên bàn phím ảo: ẩn bàn phím, xuống kết quả
-                    keyboardActions = KeyboardActions(onSearch = { kb?.hide(); if (items.isNotEmpty()) try { firstFr.requestFocus() } catch (_: Exception) {} }),
-                    modifier = Modifier.fillMaxWidth().padding(14.dp).focusRequester(fr)
-                        // ô nhập giữ phím ▼/▲ để dời con trỏ -> người xem kẹt ở ô tìm kiếm; chuyển thành dời focus
-                        .onPreviewKeyEvent { e ->
-                            if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                            when (e.key) {
-                                Key.DirectionDown -> { kb?.hide(); if (items.isNotEmpty()) try { firstFr.requestFocus(); true } catch (_: Exception) { fm.moveFocus(FocusDirection.Down) } else fm.moveFocus(FocusDirection.Down) }
-                                Key.DirectionUp -> fm.moveFocus(FocusDirection.Up)
-                                else -> false
-                            }
-                        }
-                        .onFocusChanged { tfFocus = it.isFocused }
-                        .okShowsKeyboard(kb),
-                    decorationBox = { inner ->
-                        if (q.isEmpty()) Text("Tên phim (tiếng Việt hoặc tiếng Anh)…", color = Color.Gray, fontSize = 20.sp)
-                        inner()
-                    })
-            }
+            // 1.9.4: ô 2 trạng thái – mở màn KHÔNG bật bộ gõ; bấm OK vào ô mới bật
+            TvSearchField(q, { q = it }, "Tên phim (tiếng Việt hoặc tiếng Anh)…", fr, 520.dp, 20.sp,
+                onSubmit = { if (items.isNotEmpty()) try { firstFr.requestFocus(); true } catch (_: Exception) { false } else false },
+                onDown = { if (items.isNotEmpty()) try { firstFr.requestFocus(); true } catch (_: Exception) { fm.moveFocus(FocusDirection.Down) } else fm.moveFocus(FocusDirection.Down) })
             MicButton()
             if (searching) Text("  Đang tìm…", color = Color.Gray)
         }

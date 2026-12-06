@@ -16,14 +16,14 @@ def _src(name):
 
 def test_version_193():
     g = (ROOT / "android-tv/app/build.gradle.kts").read_text(encoding="utf-8")
-    assert "versionCode = 49" in g and 'versionName = "1.9.3"' in g
+    assert re.search(r"versionCode = (49|5[0-9])\b", g)   # 1.9.3 (49); 1.9.4 (50) – test_tv_194
 
 
 def test_logo_outside_horizontal_scroll():
     s = _src("Screens.kt")
     body = s[s.index("fun TopBar(nav: Nav) {"):s.index("fun HeroInfo")]
     i_logo = body.index('Text("HGVM"')
-    i_scroll = body.index("horizontalScroll(rememberScrollState())")
+    i_scroll = body.index("horizontalScroll(topScroll)")   # 1.9.4: ScrollState đặt tên để về đầu khi rời hàng
     assert i_logo < i_scroll                      # logo đứng trước, ngoài hàng cuộn
     assert body.index('Pill("Tìm kiếm")') > i_scroll and body.index('Pill("Video")') > i_scroll
     assert body.count("{") == body.count("}")     # khối cân bằng sau khi tách hàng
@@ -49,16 +49,15 @@ def test_search_field_open_source():
     assert "val listState = androidx.compose.foundation.lazy.rememberLazyListState()" in y
     assert "LazyColumn(state = listState," in y
     assert "searchOwnsFocus = true; showSearch = true\n            openSearchField(listState, { fieldFocused }) { fr.requestFocus() }" in y
-    assert ".onFocusChanged { tfFocus = it.isFocused; fieldFocused = it.isFocused }" in y
+    assert "onFocus = { fieldFocused = it }," in y   # 1.9.4: TvSearchField
     # focusFirst (mở màn / chó canh) không giành con trỏ khỏi ô tìm
     assert "if (searchOwnsFocus) return" in y
-    # bàn phím không tự bật; OK vào ô mới bật
-    assert "showKeyboardOnFocus = false" in y and "showKeyboardOnFocus = true" not in y
-    assert ".okShowsKeyboard(kb)" in y
+    # bàn phím không tự bật; OK vào ô mới bật – 1.9.3 cách showKeyboardOnFocus=false KHÔNG đủ trên XGIMI -> 1.9.4 TvSearchField
+    assert "TvSearchField(q, { q = it }," in y and "BasicTextField(" not in y
     v = _src("VoiceSearch.kt")
     assert "if (list.firstVisibleItemIndex != 0 || list.firstVisibleItemScrollOffset != 0) list.scrollToItem(0)" in v
     assert "if (focused()) return true" in v and "const val SEARCH_TRIES = 12" in v
-    assert "e.type == KeyEventType.KeyUp && (e.key == Key.DirectionCenter" in v and "kb?.show()" in v
+    assert "ok && e.type == KeyEventType.KeyUp -> { editing = true; true }" in v and "kb?.show()" in v
 
 
 class Screen:
@@ -161,8 +160,8 @@ def test_voice_source():
     assert '<action android:name="android.speech.RecognitionService" />' in man
     # 🎤 ở cả hai ô tìm; câu nói điền ô
     assert "MicButton()" in _src("YouTube.kt") and "MicButton()" in _src("Screens.kt")
-    assert "q = h.second" in _src("YouTube.kt") and "q = h.second" in _src("Screens.kt")
-    assert "showKeyboardOnFocus = true" not in _src("Screens.kt")
+    assert "q = cleanVoice(h.second)" in _src("YouTube.kt") and "q = cleanVoice(h.second)" in _src("Screens.kt")
+    assert "BasicTextField(" not in _src("Screens.kt").split("fun SearchScreen")[1].split("\n@Composable")[0]
 
 
 KEYS = {"SEARCH": 84, "VOICE_ASSIST": 231, "ASSIST": 219, "DPAD_CENTER": 23}

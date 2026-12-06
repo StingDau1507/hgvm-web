@@ -44,9 +44,12 @@ object KeyGate {
     const val MAX_HOLD_MS = 15_000L   // an toàn: mất UP (đổi app giữa chừng…) -> tự mở cổng
 
     fun hold(keyCode: Int, now: Long) { held = keyCode; since = now }
+    /** 1.9.4: nuốt OK/Enter tới mốc này (vd. sau hộp hỏi quyền micro: OK "Cho phép" lọt xuống làm phát nhầm video). */
+    @Volatile var muteOkUntil = 0L
 
     /** true = nuốt sự kiện (không cho màn hình nào thấy). */
     fun swallow(action: Int, keyCode: Int, now: Long): Boolean {
+        if (now < muteOkUntil && keyCode in MenuKeys.OK_KEYS) return true
         val k = held
         if (k < 0) return false
         if (now - since > MAX_HOLD_MS) { held = -1; return false }

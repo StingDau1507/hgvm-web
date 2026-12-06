@@ -276,8 +276,8 @@ def test_right_from_rail_returns_to_last_item():
     u = _src("Ui.kt")
     assert 'if (it.isFocused && screen == "youtube") VideoNav.back = selfFr' in u
     y = _src("YouTube.kt")
-    assert y.count("Modifier.backTarget()") == 5               # 5 chip mục
-    assert ".focusRequester(fr).backTarget()" in y               # ô tìm
+    assert y.count("Modifier.backTarget()") == 6               # 5 chip mục + ô tìm (1.9.4: TvSearchField(..., Modifier.backTarget()))
+    assert '560.dp, 22.sp, Modifier.backTarget(),' in y           # ô tìm
 
 
 def _rail_right(back_alive):
