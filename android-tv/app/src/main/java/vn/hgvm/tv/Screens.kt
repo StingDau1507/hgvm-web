@@ -374,6 +374,9 @@ fun MyListScreen(nav: Nav) {
 }
 
 // ================= Tìm kiếm =================
+/** 1.9.5 (user chốt): màn Tìm kiếm Phim xếp phim trước video, giữ thứ tự máy chủ trong từng nhóm. */
+fun phimFirst(list: List<Card>): List<Card> = list.filter { !it.isYt } + list.filter { it.isYt }
+
 @Composable
 fun SearchScreen(nav: Nav) {
     var q by rememberSaveable { mutableStateOf("") }
@@ -389,7 +392,7 @@ fun SearchScreen(nav: Nav) {
         searching = true
         try {
             val j = App.api.get("/api/search?q=" + java.net.URLEncoder.encode(q, "UTF-8"))
-            items = cards(j.optJSONArray("items")) + cards(j.optJSONArray("external")) // phim chưa có: thẻ "Chưa có" -> yêu cầu
+            items = phimFirst(cards(j.optJSONArray("items"))) + cards(j.optJSONArray("external")) // phim chưa có: thẻ "Chưa có" -> yêu cầu
         } catch (_: Exception) {}
         searching = false
     }

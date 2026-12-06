@@ -101,6 +101,7 @@ fun YouTubeScreen(nav: Nav, playYt: (String, String, String?) -> Unit, playLib: 
     var mine by remember { mutableStateOf<List<JSONObject>?>(null) }
     var reload by remember { mutableIntStateOf(0) }
     var msg by remember { mutableStateOf<String?>(null) }
+    AutoHideMsg(msg) { msg = null }
     val scope = rememberCoroutineScope()
     val fr = remember { FocusRequester() }
     var fieldFocused by remember { mutableStateOf(false) }

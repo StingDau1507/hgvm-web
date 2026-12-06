@@ -14,6 +14,8 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.ui.input.key.onInterceptKeyBeforeSoftKeyboard
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.width
@@ -106,6 +108,25 @@ fun cleanVoice(t: String): String {
  *  - Thường: ô "giả" (Box focusable, chỉ hiện chữ) – D-pad đi qua bình thường, KHÔNG có bộ gõ;
  *  - Bấm OK: chuyển sang ô nhập thật + bật bàn phím; Tìm/▼/Back/mất con trỏ -> về ô thường.
  */
+/** 1.9.5: mỗi IME_POLL_MS xem bàn phím còn hiện không (Gboard TV giữ ▲/◀; Back của nó chỉ tắt bàn phím). */
+const val IME_POLL_MS = 250L
+const val FIELD_BORDER_DP = 3
+const val IME_CHECKS_PLAIN = 4
+
+fun imeVisible(v: android.view.View): Boolean? =
+    androidx.core.view.ViewCompat.getRootWindowInsets(v)?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime())
+
+/** Bàn phím đã hiện rồi ẩn (người dùng tắt nó) -> thôi nhập. Chưa từng thấy hiện -> chưa kết luận. */
+fun imeClosedWhileEditing(seen: Boolean, visible: Boolean?): Boolean = seen && visible == false
+
+fun hideIme(v: android.view.View) {
+    try {
+        (v.context.getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
+            .hideSoftInputFromWindow(v.windowToken, 0)
+    } catch (_: Exception) {}
+}
+
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 fun TvSearchField(value: String, onValue: (String) -> Unit, placeholder: String, fr: androidx.compose.ui.focus.FocusRequester,
                   width: androidx.compose.ui.unit.Dp, fontSize: androidx.compose.ui.unit.TextUnit, modifier: Modifier = Modifier,
@@ -116,16 +137,32 @@ fun TvSearchField(value: String, onValue: (String) -> Unit, placeholder: String,
     var editHad by remember { mutableStateOf(false) }
     val kb = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     val editFr = remember { androidx.compose.ui.focus.FocusRequester() }
-    fun leave(returnFocus: Boolean) { kb?.hide(); back = returnFocus; editHad = false; editing = false }
+    val view = androidx.compose.ui.platform.LocalView.current
+    fun leave(returnFocus: Boolean) { kb?.hide(); hideIme(view); back = returnFocus; editHad = false; editing = false }
     androidx.activity.compose.BackHandler(enabled = editing) { leave(true) }
     LaunchedEffect(editing) {
-        if (editing) { delay(30); try { editFr.requestFocus() } catch (_: Exception) {}; delay(60); kb?.show() }
-        else if (back) { back = false; delay(30); try { fr.requestFocus() } catch (_: Exception) {} }
+        if (editing) {
+            delay(30); try { editFr.requestFocus() } catch (_: Exception) {}; delay(60); kb?.show()
+            // 1.9.5: bàn phím bị tắt (Back của Gboard, nút ẩn) -> về ô thường luôn, một Back là thoát hẳn
+            var seen = false
+            while (editing) {
+                delay(IME_POLL_MS)
+                val vis = imeVisible(view)
+                if (vis == true) seen = true
+                if (imeClosedWhileEditing(seen, vis)) { leave(true); break }
+            }
+        } else {
+            if (back) { back = false; delay(30); try { fr.requestFocus() } catch (_: Exception) {} }
+            // 1.9.5: ô đã về thường mà bàn phím vẫn hiện -> ẩn
+            repeat(IME_CHECKS_PLAIN) { delay(IME_POLL_MS); if (imeVisible(view) == true) hideIme(view) }
+        }
     }
     val pad = Modifier.padding(16.dp)
+    val shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp)
     androidx.compose.foundation.layout.Box(Modifier.width(width).background(
-        if (focused) androidx.compose.ui.graphics.Color(0xFF444444) else androidx.compose.ui.graphics.Color(0xFF2A2A2A),
-        androidx.compose.foundation.shape.RoundedCornerShape(8.dp))) {
+        if (focused) androidx.compose.ui.graphics.Color(0xFF444444) else androidx.compose.ui.graphics.Color(0xFF2A2A2A), shape)
+        // 1.9.5: viền con trỏ rõ như thẻ (trước chỉ đổi nền – trên TV gần như không thấy)
+        .border(FIELD_BORDER_DP.dp, if (focused) androidx.compose.ui.graphics.Color.White else androidx.compose.ui.graphics.Color.Transparent, shape)) {
         if (!editing) {
             androidx.compose.foundation.layout.Box(modifier.fillMaxWidth().focusRequester(fr)
                 .onFocusChanged { focused = it.isFocused; onFocus(it.isFocused) }
@@ -150,6 +187,10 @@ fun TvSearchField(value: String, onValue: (String) -> Unit, placeholder: String,
                 keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
                 keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { leave(false); if (!onSubmit()) back = true }),
                 modifier = Modifier.fillMaxWidth().focusRequester(editFr)
+                    // 1.9.5: Back tới app TRƯỚC bộ gõ -> tắt bàn phím VÀ thôi nhập trong một lần bấm
+                    .onInterceptKeyBeforeSoftKeyboard { e ->
+                        if (e.key == Key.Back) { if (e.type == KeyEventType.KeyUp) leave(true); true } else false
+                    }
                     .onFocusChanged {
                         focused = it.isFocused; onFocus(it.isFocused)
                         if (it.isFocused) editHad = true else if (editHad) leave(false)   // con trỏ đi nơi khác -> thôi nhập

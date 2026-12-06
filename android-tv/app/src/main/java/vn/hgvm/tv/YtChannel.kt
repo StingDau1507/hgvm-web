@@ -121,6 +121,7 @@ fun YtChannelScreen(name: String, nav: Nav, playYt: (String, String, String?) ->
     var sort by rememberSaveable { mutableStateOf("new") }
     var kind by rememberSaveable { mutableStateOf("music") }
     var msg by remember { mutableStateOf<String?>(null) }
+    AutoHideMsg(msg) { msg = null }
     var reload by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
     val firstFr = remember { FocusRequester() }
@@ -288,6 +289,7 @@ fun YtPlaylistScreen(id: String, title: String, channel: String, playYt: (String
     var asked by remember { mutableStateOf<Map<String, JSONObject>>(emptyMap()) }
     var kind by rememberSaveable { mutableStateOf("music") }
     var msg by remember { mutableStateOf<String?>(null) }
+    AutoHideMsg(msg) { msg = null }
     var reload by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
     val firstFr = remember { FocusRequester() }

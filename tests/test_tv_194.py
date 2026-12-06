@@ -19,7 +19,7 @@ def _src(name):
 
 def test_version_194():
     g = (ROOT / "android-tv/app/build.gradle.kts").read_text(encoding="utf-8")
-    assert "versionCode = 50" in g and 'versionName = "1.9.4"' in g
+    assert re.search(r"versionCode = (5[0-9])\b", g)   # 1.9.4 (50); 1.9.5 (51) – test_tv_195
 
 
 # ---------------- (2)(3) ô tìm 2 trạng thái ----------------
@@ -41,7 +41,7 @@ def test_two_state_field_source():
     assert "onSearch = { leave(false); if (!onSubmit()) back = true }" in edit
     assert "if (it.isFocused) editHad = true else if (editHad) leave(false)" in edit
     assert "BackHandler(enabled = editing) { leave(true) }" in v
-    assert "if (editing) { delay(30); try { editFr.requestFocus() } catch (_: Exception) {}; delay(60); kb?.show() }" in v
+    assert "delay(30); try { editFr.requestFocus() } catch (_: Exception) {}; delay(60); kb?.show()" in v   # 1.9.5: + theo dõi bàn phím
     assert "TvSearchField(q, { q = it }, \"🔍  Tìm video, bài hát, ca sĩ\", fr, 560.dp, 22.sp" in _src("YouTube.kt")
     assert "TvSearchField(q, { q = it }, \"Tên phim (tiếng Việt hoặc tiếng Anh)…\", fr, 520.dp, 20.sp" in _src("Screens.kt")
 

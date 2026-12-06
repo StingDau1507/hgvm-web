@@ -328,3 +328,13 @@ object FocusGuard {
 }
 
 fun staleFocusMessage(m: String?): Boolean = m != null && ("focused child" in m || "ActiveParent" in m)
+
+
+/** 1.9.5: thông báo "Đã gửi – chờ duyệt" / "Đang tải" tự ẩn; lỗi thì giữ. */
+const val MSG_HIDE_MS = 8000L
+fun msgAutoHides(m: String?): Boolean = m != null && (m.startsWith("Đã gửi") || m.startsWith("Đang tải"))
+
+@androidx.compose.runtime.Composable
+fun AutoHideMsg(msg: String?, clear: () -> Unit) {
+    androidx.compose.runtime.LaunchedEffect(msg) { if (msgAutoHides(msg)) { kotlinx.coroutines.delay(MSG_HIDE_MS); clear() } }
+}
