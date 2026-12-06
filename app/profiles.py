@@ -56,7 +56,7 @@ def _can_manage(u, target_id=None):
 
 
 @route()
-async def list_profiles(request):
+def list_profiles(request):
     u = request.state.user
     return ok({"profiles": [_pub(r, u["id"]) for r in _profiles(_acct(u))], "avatars": AVATARS, "max": MAX_PROFILES,
                "need_pick": u.get("profiles_count", 1) > 1 and not u.get("profile_picked", True),

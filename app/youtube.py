@@ -849,7 +849,7 @@ def _row(r):
 
 
 @route()
-async def my_requests(request):
+def my_requests(request):
     user = request.state.user
     # video lẻ; video thuộc lô (lưu cả danh sách) gộp thành 1 dòng/lô ở "batches" (trừ video lỗi)
     rs = db.q("""SELECT * FROM yt_requests WHERE user_id=? AND (batch_id IS NULL OR status='error')

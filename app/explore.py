@@ -71,7 +71,7 @@ def home_row(user, limit=24):
 
 
 @route()
-async def explore(request):
+def explore(request):
     user = request.state.user
     p = request.query_params
     if _restricted(user):
@@ -135,7 +135,7 @@ def _source_state(kind, tmdb_id, row):
 
 
 @route()
-async def explore_detail(request):
+def explore_detail(request):
     user = request.state.user
     kind, raw = request.path_params["kind"], request.path_params["tmdb_id"]
     if kind not in ("movie", "tv") or not raw.isdigit():

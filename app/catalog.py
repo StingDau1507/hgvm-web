@@ -105,7 +105,7 @@ def _cat_ids_sql(slug):
 
 
 @route()
-async def categories(request):
+def categories(request):
     user = request.state.user
     ids = access.allowed_category_ids(user)
     rs = db.q("""SELECT c.id, c.kind, c.slug, c.name, (SELECT COUNT(*) FROM titles t WHERE t.category_id=c.id AND t.status IN ('active','review')) n
@@ -245,7 +245,7 @@ def hot_mixed(sections):
 
 
 @route()
-async def hot(request):
+def hot(request):
     """Trang "Đang hot trên các nền tảng" (Xem tất cả)."""
     user = request.state.user
     vis, params = _visible(user)
@@ -452,7 +452,7 @@ async def notifications_seen(request):
 
 
 @route()
-async def home(request):
+def home(request):
     user = request.state.user
     vis, params = _visible(user)
     rows = []
@@ -521,7 +521,7 @@ def _fts_query(q):
 
 
 @route()
-async def browse(request):
+def browse(request):
     user = request.state.user
     p = request.query_params
     vis, params = _visible(user)
@@ -581,7 +581,7 @@ async def browse(request):
 
 
 @route()
-async def search(request):
+def search(request):
     user = request.state.user
     q = (request.query_params.get("q") or "").strip()
     only_yt = request.query_params.get("yt") == "1"   # mục YouTube: chỉ video YouTube đã lưu, không lẫn phim
@@ -655,7 +655,7 @@ async def search(request):
 
 
 @route()
-async def title_detail(request):
+def title_detail(request):
     user = request.state.user
     tid = request.path_params["id"]
     if not access.can_see(user, tid):
@@ -750,7 +750,7 @@ async def watchlist_toggle(request):
 
 
 @route()
-async def my_list(request):
+def my_list(request):
     user = request.state.user
     vis, params = _visible(user)
     rs = db.q(CARD_SQL + f" JOIN watchlist w ON w.title_id=t.id AND w.user_id=? WHERE {vis} ORDER BY w.added_at DESC", (user["id"], *params))
@@ -758,7 +758,7 @@ async def my_list(request):
 
 
 @route()
-async def history(request):
+def history(request):
     user = request.state.user
     rs = db.q("""SELECT p.*, t.title_vi, t.kind, e.season, e.episode FROM progress p JOIN titles t ON t.id=p.title_id
                  LEFT JOIN episodes e ON e.id=p.episode_id WHERE p.user_id=? ORDER BY p.updated_at DESC LIMIT 300""", (user["id"],))
@@ -811,7 +811,7 @@ async def image(request):
 
 # ---------- yêu cầu phim ----------
 @route()
-async def request_search(request):
+def request_search(request):
     q = (request.query_params.get("q") or "").strip()
     kind = request.query_params.get("kind") or "movie"
     if not q:
@@ -832,7 +832,7 @@ async def request_search(request):
 
 
 @route()
-async def requests_list(request):
+def requests_list(request):
     user = request.state.user
     rs = db.q("SELECT r.*, u.username FROM requests r JOIN users u ON u.id=r.user_id WHERE r.user_id=? AND r.backlog=0 ORDER BY r.created_at DESC", (user["id"],))
     return ok({"items": [dict(r) for r in rs]})
@@ -858,7 +858,7 @@ async def request_create(request):
 
 
 @route()
-async def theatrical_list(request):
+def theatrical_list(request):
     user = request.state.user
     vis, params = _visible(user)
     items, updated = theatrical_cards(user, vis, params)

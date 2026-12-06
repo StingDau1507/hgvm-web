@@ -52,6 +52,7 @@ def test_claim_atomic_many_threads(fresh):
                 if not j:
                     break
                 mine.append(j["id"])
+                time.sleep(0.001)   # nhường GIL: không để một luồng nhận hết (câu kiểm tranh chấp chập chờn)
         except Exception as e:  # noqa
             errs.append(repr(e))
         got[w["name"]] = mine
