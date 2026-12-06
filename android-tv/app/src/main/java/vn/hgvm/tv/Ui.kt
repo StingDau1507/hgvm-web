@@ -119,6 +119,10 @@ fun Modifier.rememberFocus(screen: String, id: String, onFocus: () -> Unit = {})
     }
 }
 
+/** Hàng cuộn về đầu khi thẻ đầu đổi: con trỏ không ở hàng, hàng đang cuộn, và không có thẻ cần trả con trỏ về trong hàng. */
+fun rowShouldReset(hasFocus: Boolean, want: String?, ids: List<String>, firstVisible: Int): Boolean =
+    !hasFocus && firstVisible != 0 && (want == null || want !in ids)
+
 /**
  * Hàng thẻ cuộn ngang: khi quay lại màn (hoặc hàng vừa sắp xếp lại, vd. "Xem tiếp" đưa phim vừa xem lên đầu)
  * mà thẻ đã nhớ nằm ngoài khung -> cuộn tới rồi đặt con trỏ vào đó.
@@ -141,6 +145,11 @@ fun rememberRowRestore(screen: String, ids: List<String>): Pair<LazyListState, M
         if (info == null || info.offset < 0 || info.offset + info.size > li.viewportEndOffset - li.afterContentPadding) st.scrollToItem(i)
         kotlinx.coroutines.delay(80)
         if (FocusMemory.focus(screen, want)) FocusMemory.restored(screen)
+    }
+    // 1.9.3 (B8 phụ): thẻ đầu đổi (vd. "Xem tiếp" có video mới lên đầu) mà con trỏ KHÔNG ở hàng này và không cần về thẻ nào
+    // trong hàng -> cuộn hàng về đầu (trước đây hàng giữ vị trí theo key, thẻ mới nằm khuất bên trái)
+    LaunchedEffect(ids.firstOrNull()) {
+        if (rowShouldReset(had, FocusMemory.last[screen], ids, st.firstVisibleItemIndex)) st.scrollToItem(0)
     }
     return st to Modifier.onFocusChanged {
         if (had && !it.hasFocus) lostAt = android.os.SystemClock.uptimeMillis()

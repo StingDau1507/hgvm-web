@@ -77,6 +77,11 @@ fun VideoListScreen(kind: String, nav: Nav, playLib: (String, String?, Double?, 
         if (items.isNullOrEmpty()) return@LaunchedEffect
         repeat(FOCUS_TRIES) { delay(120); try { firstFr.requestFocus() } catch (_: Exception) {}; delay(80); if (cardFocused) return@LaunchedEffect }
     }
+    // 1.9.3: vừa bỏ video cuối cùng khỏi Xem sau -> thẻ đang giữ con trỏ bị gỡ; đưa con trỏ về thanh trái
+    // (nghi là đường gây văng "ActiveParent with no focused child" của 1.9.2)
+    LaunchedEffect(items?.isEmpty() == true) {
+        if (items?.isEmpty() == true && menu == null) { delay(50); try { rail?.requestFocus() } catch (_: Exception) {} }
+    }
     fun closeMenu() {
         val r = menu ?: return
         try { r.back.requestFocus() } catch (_: Exception) {}

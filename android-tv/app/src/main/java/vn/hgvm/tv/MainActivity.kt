@@ -90,7 +90,16 @@ class MainActivity : ComponentActivity() {
             "voice" -> { onVoiceKey(); return true }
             "consume" -> return true
         }
-        return super.dispatchKeyEvent(event)
+        // 1.9.3: lỗi Compose "ActiveParent with no focused child" (văng 1.9.2 14:56:04 trên XGIMI): tìm con trỏ bằng D-pad trong
+        // danh sách lười vấp vào nút cha còn ghi "có con giữ con trỏ" nhưng con đã bị gỡ. Không để app văng: xoá trạng thái
+        // con trỏ, đưa về chỗ an toàn (thẻ vừa rời / thanh trái / lần bấm sau Compose tự chọn).
+        return try { super.dispatchKeyEvent(event) } catch (e: IllegalArgumentException) {
+            if (!FocusGuard.isStaleFocus(e)) throw e
+            FocusGuard.recover(); true
+        } catch (e: IllegalStateException) {
+            if (!FocusGuard.isStaleFocus(e)) throw e
+            FocusGuard.recover(); true
+        }
     }
 
     /** Phím tìm kiếm (KEYCODE_SEARCH) không qua dispatchKeyEvent (vd. gọi từ hệ thống) -> tìm của app, không tìm chung. */
@@ -191,6 +200,8 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun Root() {
+        val focusMgr = androidx.compose.ui.platform.LocalFocusManager.current
+        androidx.compose.runtime.SideEffect { FocusGuard.manager = focusMgr }
         val signedIn by App.api.signedIn.collectAsState()
         val holder = rememberSaveableStateHolder()
         Box(Modifier.fillMaxSize().background(Bg)) {

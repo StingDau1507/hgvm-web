@@ -195,3 +195,46 @@ def test_voice_delivers_only_new():
     assert heard == (1, "sơn tùng") and heard[0] > handled
     handled = heard[0]
     assert not heard[0] > handled                               # màn tạo lại không điền lại câu cũ
+
+
+# ---------------- văng 1.9.2 14:56:04 "ActiveParent with no focused child" ----------------
+
+def test_crash_guard_source():
+    m = _src("MainActivity.kt")
+    assert "return try { super.dispatchKeyEvent(event) } catch (e: IllegalArgumentException) {" in m
+    assert m.count("if (!FocusGuard.isStaleFocus(e)) throw e") == 2      # lỗi khác vẫn ném (không nuốt bừa)
+    assert "SideEffect { FocusGuard.manager = focusMgr }" in m
+    t = _src("TvSections.kt")
+    assert "manager?.clearFocus(force = true)" in t and "VideoNav.rail?.requestFocus()" in t
+    assert "VideoNav.rail = homeFr" in t
+    v = _src("VideoLists.kt")
+    assert "if (items?.isEmpty() == true && menu == null) { delay(50); try { rail?.requestFocus() }" in v
+
+
+def stale(m):
+    return m is not None and ("focused child" in m or "ActiveParent" in m)
+
+
+def test_crash_guard_semantics():
+    assert stale("ActiveParent with no focused child")
+    assert not stale("Index out of range") and not stale(None)
+
+
+# ---------------- B8 phụ: hàng Xem tiếp cuộn về đầu khi thẻ đầu đổi ----------------
+
+def test_row_reset_source():
+    u = _src("Ui.kt")
+    assert "LaunchedEffect(ids.firstOrNull()) {" in u
+    assert "if (rowShouldReset(had, FocusMemory.last[screen], ids, st.firstVisibleItemIndex)) st.scrollToItem(0)" in u
+
+
+def row_reset(has_focus, want, ids, first):
+    return (not has_focus) and first != 0 and (want is None or want not in ids)
+
+
+def test_row_reset_semantics():
+    ids = ["cont/new", "cont/a", "cont/b"]
+    assert row_reset(False, "lib/x", ids, 2)          # Back về thẻ trong LƯỚI: hàng Xem tiếp về đầu (thẻ mới lộ ra)
+    assert not row_reset(False, "cont/b", ids, 2)     # Back về thẻ TRONG hàng: để rememberRowRestore cuộn tới thẻ đó
+    assert not row_reset(True, None, ids, 2)          # đang có con trỏ trong hàng: không giật
+    assert not row_reset(False, None, ids, 0)         # đã ở đầu

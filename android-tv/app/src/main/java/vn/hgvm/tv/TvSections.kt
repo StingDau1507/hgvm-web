@@ -94,6 +94,8 @@ object VideoNav {
     val home = MutableStateFlow(0)
     /** 1.9.1 (mục 3): phần tử nội dung vừa có con trỏ (thẻ / chip / ô tìm) – ▶ từ thanh trái quay về đúng chỗ này. */
     @Volatile var back: FocusRequester? = null
+    /** 1.9.3: "Trang chủ" ở thanh trái (FocusGuard đưa con trỏ về đây khi phục hồi). */
+    @Volatile var rail: FocusRequester? = null
     /** 1.9.2: nội dung mục Video – MODE_HOME (Trang chủ/Tìm kiếm) / MODE_LATER (Xem sau) / MODE_WATCHED (Đã xem). */
     val mode = MutableStateFlow(MODE_HOME)
     /** Lệnh đã xử lý (màn Trang chủ Video tạo lại khi đổi mục thì không chạy lại lệnh cũ). */
@@ -166,6 +168,7 @@ fun VideoShell(nav: Nav, playLib: (String, String?, Double?, String) -> Unit, co
     var railFocused by remember { mutableStateOf(false) }
     var asking by remember { mutableStateOf(false) }
     val homeFr = remember { FocusRequester() }
+    androidx.compose.runtime.DisposableEffect(homeFr) { VideoNav.rail = homeFr; onDispose { if (VideoNav.rail === homeFr) VideoNav.rail = null } }
     val ctx = LocalContext.current
     val mode by VideoNav.mode.collectAsState()
     BackHandler(enabled = nav.stack.size == 1 && !asking) {
@@ -307,3 +310,21 @@ fun rememberHomeSignal(): Int {
     val v by VideoNav.home.collectAsState()
     return v
 }
+
+/** 1.9.3: phục hồi khi Compose văng vì trạng thái con trỏ cũ ("ActiveParent with no focused child"). */
+object FocusGuard {
+    @Volatile var manager: androidx.compose.ui.focus.FocusManager? = null
+    @Volatile var recovered = 0
+        private set
+
+    fun isStaleFocus(e: Throwable): Boolean = staleFocusMessage(e.message)
+
+    fun recover() {
+        recovered++
+        android.util.Log.w("HGVMKEY", "focus recover #$recovered")
+        try { manager?.clearFocus(force = true) } catch (_: Exception) {}
+        if (!focusBack()) try { VideoNav.rail?.requestFocus() } catch (_: Exception) {}
+    }
+}
+
+fun staleFocusMessage(m: String?): Boolean = m != null && ("focused child" in m || "ActiveParent" in m)
