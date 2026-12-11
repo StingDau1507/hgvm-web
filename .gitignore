@@ -1,2 +1,26 @@
 *.pyc
 __pycache__/
+
+# 11/12/2026 – trước khi đẩy lên GitHub: không bao giờ đưa dữ liệu/khoá/bản build vào kho
+*.db
+*.db-*
+*.sqlite*
+*.apk
+*.aab
+*.tgz
+*.log
+.env*
+*.env
+!*.env.example
+*cookies*.txt
+rclone.conf
+*.jks
+*.keystore
+*.p12
+id_*
+secrets/
+keystore/
+local.properties
+data/
+__pycache__/
+*.pyc
